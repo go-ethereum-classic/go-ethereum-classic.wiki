@@ -1431,6 +1431,14 @@ categories:
           No catalyst/engine API — PoW chains don't use beacon sync.
           Pre-purge testdata (PoW chain, ethash, no TTD).
 
+      - name: Chain.TD
+        original: { source: purge4, file: "cmd/devp2p/internal/ethtest/chain.go", func: TD, receiver: Chain }
+        current:  { file: "cmd/devp2p/internal/ethtest/chain.go", func: TD, receiver: Chain }
+        core_geth: { file: "cmd/devp2p/internal/ethtest/chain.go", func: TD, receiver: Chain }
+        notes: >-
+          Upstream zeroed out in TD nuke (39638c81c). Restored to sum block difficulties,
+          matching core-geth and pre-nuke upstream. Required for ETH/68 status validation.
+
       - name: ethtest testdata
         original: { source: purge1, file: "cmd/devp2p/internal/ethtest/testdata/genesis.json" }
         current:  { file: "cmd/devp2p/internal/ethtest/testdata/genesis.json" }
@@ -1438,7 +1446,7 @@ categories:
         notes: >-
           Pre-purge PoW testdata (ethash, Byzantium, ChainID 19763, no TTD).
           Upstream replaced with PoS testdata (--pos, Prague) post-merge.
-          Core-geth regenerated with hivechain --lastfork cancun (includes merge transition).
+          Core-geth uses same pre-purge testdata.
           Limitation: only exercises forks up to Byzantium, not Mystique/Spiral.
 
 skipped_tests:

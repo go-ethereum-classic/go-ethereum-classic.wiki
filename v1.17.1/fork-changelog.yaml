@@ -1,0 +1,147 @@
+# Fork changelog for go-ethereum-classic
+# Categories of files NOT covered by pow-mapping.yaml
+# Used by generate.go to produce file-level diff pages
+
+base_commit: "v1.17.1"
+
+previous_version:
+  branch: "etc/v1.16.8-full-node"
+  base: "v1.16.8"
+
+file_categories:
+  - name: Chain Configuration
+    files:
+      - path: params/config.go
+        notes: "Add ETC chain config fields (ECIP fork blocks, MESS config)"
+      - path: params/config_etc.go
+        notes: "ETC mainnet and Mordor testnet chain configs"
+      - path: params/bootnodes.go
+        notes: "ETC and Mordor bootstrap node ENRs"
+
+  - name: ETC Consensus
+    files:
+      - path: consensus/ethash/consensus.go
+        notes: "Ethash consensus rules with ETC adaptations (PowMode checks, IsEIP1559 rename)"
+      - path: consensus/etc/engine.go
+        notes: "ETC consensus engine wrapping ethash with ECIP-1017 monetary policy"
+      - path: consensus/etc/rewards_test.go
+        notes: "Tests for era-based reward schedule"
+
+  - name: Core and EVM
+    files:
+      - path: core/blockchain.go
+        notes: "Add TD write/delete hooks and PoW fork choice integration"
+      - path: core/chain_makers.go
+        notes: "ChainGen with consensus engine for uncle/reward support"
+      - path: core/evm.go
+        notes: "Pass chainConfig.ChainID to EVM context"
+      - path: core/genesis.go
+        notes: "Write genesis TD to database"
+      - path: core/headerchain.go
+        notes: "Add TD tracking and PoW total difficulty management"
+      - path: core/rawdb/accessors_chain.go
+        notes: "Re-export ReadTdRLP for external access"
+      - path: core/rawdb/ancient_scheme.go
+        notes: "Add total difficulty to ancient freezer columns"
+      - path: core/rawdb/chain_freezer.go
+        notes: "Freeze TD alongside block headers"
+      - path: core/state_transition.go
+        notes: "ETC gas cost adjustments"
+      - path: core/txpool/legacypool/legacypool.go
+        notes: "Use ChainID from config instead of hardcoded"
+      - path: core/vm/eips.go
+        notes: "Add ETC-specific EIP activation hooks"
+      - path: core/vm/evm.go
+        notes: "Pass chain ID and ETC-specific opcode costs"
+      - path: core/vm/jump_table_etc.go
+        notes: "ETC-specific opcode cost table overrides"
+      - path: core/vm/jump_table_export.go
+        notes: "Export instruction set lookup for ETC"
+      - path: consensus/misc/eip1559/eip1559.go
+        notes: "Disable EIP-1559 base fee for ETC"
+
+  - name: MESS Artificial Finality
+    files:
+      - path: core/blockchain_mess.go
+        notes: "Modified Exponential Subjective Scoring implementation"
+      - path: core/blockchain_mess_test.go
+        notes: "MESS unit tests"
+      - path: eth/sync_mess.go
+        notes: "MESS sync integration (activation/deactivation during sync)"
+
+  - name: Protocol Layer
+    files:
+      - path: eth/protocols/eth/handler.go
+        notes: "Register PoW message handlers via versionHandlers registry"
+      - path: eth/protocols/eth/handshake_pow.go
+        notes: "PoW handshake with TD exchange (Handshake68PoW, readStatus68)"
+      - path: eth/protocols/eth/peer.go
+        notes: "Add PoW extension initialization hook"
+      - path: eth/protocols/eth/protocol_pow.go
+        notes: "ETH68 constant, PoW protocol types (StatusPacket68, NewBlockPacket, NewBlockHashesPacket)"
+
+  - name: Eth Service and Downloader
+    files:
+      - path: eth/backend.go
+        notes: "Wire ethash engine, MESS, and PoW sync into eth.Ethereum"
+      - path: eth/handler.go
+        notes: "Start PoW block fetcher, syncer, and MESS activation"
+      - path: eth/handler_eth.go
+        notes: "Route PoW messages to block fetcher"
+      - path: eth/peer.go
+        notes: "Add PoW peer lifecycle (TD tracking, block broadcast goroutine)"
+      - path: eth/ethconfig/config.go
+        notes: "Add Ethash and MESS config fields"
+      - path: eth/downloader/downloader.go
+        notes: "Add PoW sync hooks and legacy sync entry point"
+      - path: eth/downloader/downloader_test.go
+        notes: "Adapt downloader tests for PoW compatibility"
+      - path: eth/downloader/fetchers_concurrent.go
+        notes: "Add header fetch type to concurrent fetcher framework"
+      - path: eth/downloader/fetchers.go
+        notes: "Add header fetcher dispatch"
+      - path: eth/downloader/metrics.go
+        notes: "Add header fetch metrics"
+      - path: eth/downloader/peer.go
+        notes: "Add header capacity tracking to peers"
+      - path: eth/fetcher/block_fetcher_pow_test.go
+        notes: "Block fetcher PoW integration tests"
+
+  - name: ETC Configuration and CLI
+    files:
+      - path: cmd/geth/main.go
+        notes: "Add ETC-specific flags and MESS flag registration"
+      - path: cmd/geth/consolecmd_test.go
+        notes: "Update console test for ETC network"
+      - path: cmd/utils/flags.go
+        notes: "Register ETC flags and network selection"
+      - path: cmd/utils/flags_etc.go
+        notes: "ETC-specific CLI flags (network, MESS, ethash)"
+      - path: core/genesis_etc.go
+        notes: "ETC mainnet and testnet genesis configurations"
+
+  - name: Misc Plumbing
+    files:
+      - path: eth/gasprice/feehistory.go
+        notes: "Use ChainID from config"
+      - path: ethstats/ethstats.go
+        notes: "Report PoW-specific stats (hashrate, difficulty)"
+      - path: graphql/graphql.go
+        notes: "Use ChainID from config"
+      - path: internal/ethapi/simulate.go
+        notes: "Use ChainID from config"
+      - path: internal/ethapi/transaction_args.go
+        notes: "Use ChainID from config"
+      - path: miner/worker.go
+        notes: "Use ETC consensus engine for block sealing"
+
+  - name: CI-CD and Build
+    files:
+      - path: go.mod
+        notes: "Add ethash dependencies (hashicorp/golang-lru)"
+      - path: go.sum
+        notes: "Dependency checksums"
+      - path: README.md
+        notes: "ETC-specific readme and documentation"
+      - path: version/version.go
+        notes: "Version bump for ETC release"
