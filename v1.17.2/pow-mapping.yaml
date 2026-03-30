@@ -1,0 +1,1683 @@
+repo: diega/go-ethereum-classic
+branch: etc/v1.17.2-full-node
+
+core_geth:
+  ref: v1.12.20
+  url: https://github.com/etclabscore/core-geth
+
+# Commits just before PoW code was purged from upstream
+sources:
+  purge1: "f4d53133f~1"   # before eth/fetcher, eth/handler, eth/peerset, eth/sync, protocols
+  purge2: "45baf2111~1"   # before eth/downloader
+  purge3: "dde2da0ef~1"   # before ethash engine purge
+  purge4: "39638c81c~1"   # before TD nuke (accessors_chain, blockchain, headerchain, genesis, ancient_scheme, chain_freezer)
+  purge5: "40fd887df~1"   # before TD removal from RPC responses
+  purge_miner: "d4961881d~1"  # before miner suspension refactor (removed unconfirmed.go, worker loops)
+  purge_events: "368e16f39~1" # before chain head events simplification (removed NewMinedBlockEvent)
+  purge_miner_api: "d8e0807da~1" # before miner refactor for PoS (removed EthereumAPI and MinerAPI RPCs)
+  eth68_base: "v1.16.8"    # upstream v1.16.8 still had ETH68 types; v1.17.2 removed them
+  upstream: "v1.17.2"      # upstream base (for in-place modifications where upstream code was kept as-is)
+
+# Upstream PRs that removed PoW code
+removals:
+  - commit: "f4d53133f"
+    pr: 29169
+    title: "remove support for non-merge mode of operation"
+  - commit: "45baf2111"
+    pr: 29281
+    title: "purge pre-merge sync code"
+  - commit: "dde2da0ef"
+    pr: 27178
+    title: "all: remove ethash pow, only retain shims needed for consensus and tests"
+  - commit: "39638c81c"
+    pr: 30809
+    title: "all: nuke total difficulty"
+  - commit: "40fd887df"
+    pr: 30386
+    title: "internal/ethapi: remove td field from block"
+  - commit: "d4961881d"
+    pr: 27218
+    title: "miner: suspend miner if node is syncing (removed unconfirmed.go, worker loops)"
+  - commit: "368e16f39"
+    pr: 30601
+    title: "core, eth, ethstats: simplify chain head events (removed NewMinedBlockEvent)"
+  - commit: "d8e0807da"
+    pr: 28623
+    title: "miner: refactor the miner, make the pending block on demand (removed EthereumAPI and MinerAPI RPCs)"
+
+categories:
+  - name: TD Management
+    mappings:
+      - name: headerTDKey
+        original: { source: purge1, file: "core/rawdb/schema.go", func: headerTDKey }
+        current:  { file: "core/rawdb/accessors_pow.go", func: headerTDKey }
+        core_geth: { file: "core/rawdb/schema.go", func: headerTDKey }
+
+      - name: ReadTdRLP
+        original: { source: purge1, file: "core/rawdb/accessors_chain.go", func: ReadTdRLP }
+        current:  { file: "core/rawdb/accessors_pow.go", func: ReadTdRLP }
+        core_geth: { file: "core/rawdb/accessors_chain.go", func: ReadTdRLP }
+
+      - name: ReadTd
+        original: { source: purge1, file: "core/rawdb/accessors_chain.go", func: ReadTd }
+        current:  { file: "core/rawdb/accessors_pow.go", func: ReadTd }
+        core_geth: { file: "core/rawdb/accessors_chain.go", func: ReadTd }
+
+      - name: WriteTd
+        original: { source: purge1, file: "core/rawdb/accessors_chain.go", func: WriteTd }
+        current:  { file: "core/rawdb/accessors_pow.go", func: WriteTd }
+        core_geth: { file: "core/rawdb/accessors_chain.go", func: WriteTd }
+
+      - name: DeleteTd
+        original: { source: purge1, file: "core/rawdb/accessors_chain.go", func: DeleteTd }
+        current:  { file: "core/rawdb/accessors_pow.go", func: DeleteTd }
+        core_geth: { file: "core/rawdb/accessors_chain.go", func: DeleteTd }
+
+      - name: HeaderChain.GetTd
+        original: { source: purge1, file: "core/headerchain.go", func: GetTd, receiver: HeaderChain }
+        current:  { file: "core/headerchain_pow.go", func: GetTd, receiver: HeaderChain }
+        core_geth: { file: "core/headerchain.go", func: GetTd, receiver: HeaderChain }
+
+      - name: HeaderChain.writeTd
+        original: { source: purge1, file: "core/headerchain.go", func: InsertHeaderChain, receiver: HeaderChain, lines: "236-237" }
+        current: { file: "core/headerchain_pow.go", func: writeTd, receiver: HeaderChain }
+        notes: "Extracted from inline logic in InsertHeaderChain; our version adds TD accumulation (parentTd + difficulty) and return"
+
+      - name: HeaderChain.deleteTd
+        original: { source: purge1, file: "core/headerchain.go", lines: "648-648" }
+        current: { file: "core/headerchain_pow.go", func: deleteTd, receiver: HeaderChain }
+        notes: "Extracted from inline logic in SetHead; wraps single rawdb.DeleteTd call"
+
+      - name: BlockChain.GetTd
+        original: { source: core_geth, file: "core/blockchain_reader.go", func: GetTd, receiver: BlockChain }
+        current: { file: "core/blockchain_pow.go", func: GetTd, receiver: BlockChain }
+        core_geth: { file: "core/blockchain_reader.go", func: GetTd, receiver: BlockChain }
+        notes: "core-geth delegates to bc.hc.GetTd(); ours reads rawdb directly — functionally equivalent"
+
+      - name: BlockChain.WriteTd
+        original: { source: purge1, file: "core/blockchain.go", func: writeBlockWithoutState, receiver: BlockChain, lines: "1323-1323" }
+        current: { file: "core/blockchain_pow.go", func: WriteTd, receiver: BlockChain }
+        notes: "Extracted from inline rawdb.WriteTd calls in writeBlockWithoutState and others"
+
+      - name: WriteAncientBlocksPoW
+        original: { source: upstream, file: "core/rawdb/accessors_chain.go", func: WriteAncientBlocks }
+        current:  { file: "core/rawdb/accessors_chain_pow.go", func: WriteAncientBlocksPoW }
+        core_geth: { file: "core/rawdb/accessors_chain.go", func: WriteAncientBlocks }
+        notes: "Based on upstream v1.16.8 WriteAncientBlocks; adds `td *big.Int` param and TD accumulation per block."
+
+      - name: writeAncientBlockPoW
+        original: { source: purge4, file: "core/rawdb/accessors_chain.go", func: writeAncientBlock }
+        current:  { file: "core/rawdb/accessors_chain_pow.go", func: writeAncientBlockPoW }
+        core_geth: { file: "core/rawdb/accessors_chain.go", func: writeAncientBlock }
+        notes: >-
+          Renamed with PoW suffix. The `td *big.Int` param and `ChainFreezerDifficultyTable` write
+          were already present in the pre-purge original — upstream removed them post-merge,
+          we retain them. Only visible diff: `receipts` type changed from `[]*types.ReceiptForStorage` to `rlp.RawValue`.
+
+      - name: WriteAncientHeaderChainPoW
+        original: { source: upstream, file: "core/rawdb/accessors_chain.go", func: WriteAncientHeaderChain }
+        current: { file: "core/rawdb/accessors_chain_pow.go", func: WriteAncientHeaderChainPoW }
+        notes: "Based on upstream v1.16.8 WriteAncientHeaderChain; adds `td *big.Int` param and writes TD to ChainFreezerDifficultyTable."
+
+      - name: DeleteBlock (TD)
+        original: { source: upstream, file: "core/rawdb/accessors_chain.go", func: DeleteBlock }
+        current:  { file: "core/rawdb/accessors_chain.go", func: DeleteBlock }
+        notes: "Modified in-place on upstream v1.16.8: added DeleteTd call (1 line). Pre-nuke original (purge4) had DeleteTd but function was heavily refactored since."
+
+      - name: DeleteBlockWithoutNumber (TD)
+        original: { source: upstream, file: "core/rawdb/accessors_chain.go", func: DeleteBlockWithoutNumber }
+        current:  { file: "core/rawdb/accessors_chain.go", func: DeleteBlockWithoutNumber }
+        notes: "Modified in-place on upstream v1.16.8: added DeleteTd call (1 line)."
+
+      - name: BlockChain.ResetWithGenesisBlock (TD)
+        original: { source: upstream, file: "core/blockchain.go", func: ResetWithGenesisBlock, receiver: BlockChain }
+        current:  { file: "core/blockchain.go", func: ResetWithGenesisBlock, receiver: BlockChain }
+        notes: "Modified in-place on upstream v1.16.8: added rawdb.WriteTd for genesis block (1 line)."
+
+      - name: BlockChain.InsertReceiptChain (TD)
+        original: { source: upstream, file: "core/blockchain.go", func: InsertReceiptChain, receiver: BlockChain }
+        current:  { file: "core/blockchain.go", func: InsertReceiptChain, receiver: BlockChain }
+        notes: "Modified in-place on upstream v1.16.8: writeAncient closure uses WriteAncientBlocksPoW with real TD. Function was completely rewritten between purge4 and v1.16.8 (new locking, []rlp.RawValue receipts, sort.Search split) — diff is against upstream v1.16.8, not pre-nuke."
+
+      - name: BlockChain.InsertHeadersBeforeCutoff (TD)
+        original: { source: upstream, file: "core/blockchain.go", func: InsertHeadersBeforeCutoff, receiver: BlockChain }
+        current:  { file: "core/blockchain.go", func: InsertHeadersBeforeCutoff, receiver: BlockChain }
+        notes: "Modified in-place on upstream v1.16.8: uses WriteAncientBlocksPoW for genesis and WriteAncientHeaderChainPoW for headers with real TD. Function only exists post-nuke (pruning mode sync PR) — diff is against upstream v1.16.8."
+
+  - name: Fork Choice
+    mappings:
+      - name: ChainReader
+        kind: type
+        original: { source: purge1, file: "core/forkchoice.go", func: ChainReader }
+        current:  { file: "core/forkchoice_pow.go", func: ChainReader }
+        feature: MESS
+
+      - name: ForkChoice
+        kind: type
+        original: { source: purge1, file: "core/forkchoice.go", func: ForkChoice }
+        current:  { file: "core/forkchoice_pow.go", func: ForkChoice }
+        core_geth: { file: "core/forkchoice.go", func: ForkChoice }
+        notes: >-
+          Adds `reorgFilter` callback field — extension point for MESS artificial finality
+          (set via `SetReorgFilter` in blockchain_mess.go)
+        feature: MESS
+
+      - name: NewForkChoice
+        original: { source: purge1, file: "core/forkchoice.go", func: NewForkChoice }
+        current:  { file: "core/forkchoice_pow.go", func: NewForkChoice }
+        core_geth: { file: "core/forkchoice.go", func: NewForkChoice }
+        feature: MESS
+
+      - name: ForkChoice.ReorgNeeded
+        original: { source: purge1, file: "core/forkchoice.go", func: ReorgNeeded, receiver: ForkChoice }
+        current:  { file: "core/forkchoice_pow.go", func: ReorgNeeded, receiver: ForkChoice }
+        core_geth: { file: "core/forkchoice.go", func: ReorgNeeded, receiver: ForkChoice }
+        notes: "TTD merge logic removed (ETC is perpetual PoW). All reorg paths now go through reorgAllowed() — extension point for MESS artificial finality."
+        feature: MESS
+
+      - name: ForkChoice.reorgAllowed
+        current: { file: "core/forkchoice_pow.go", func: reorgAllowed, receiver: ForkChoice }
+        notes: "NEW-ETC: Extension point for MESS artificial finality. Called by ReorgNeeded on every TD-warranted reorg. The reorgFilter callback is set by MESS to reject reorgs that exceed the allowed depth based on exponential subjective scoring."
+        feature: MESS
+
+  - name: Block Fetching
+    mappings:
+      - name: block fetcher timing consts
+        kind: const
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: lightTimeout }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: lightTimeout }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: lightTimeout }
+        notes: "lightTimeout, arriveTimeout, gatherSlack, fetchTimeout"
+
+      - name: block fetcher limit consts
+        kind: const
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: maxUncleDist }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: maxUncleDist }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: maxUncleDist }
+        notes: "maxUncleDist, hashLimit, blockLimit"
+
+      - name: block fetcher metrics
+        kind: var
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: blockAnnounceInMeter }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: blockAnnounceInMeter }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: blockAnnounceInMeter }
+
+      - name: HeaderRetrievalFn
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: HeaderRetrievalFn }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: HeaderRetrievalFn }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: HeaderRetrievalFn }
+
+      - name: blockRetrievalFn
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: blockRetrievalFn }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: blockRetrievalFn }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: blockRetrievalFn }
+
+      - name: headerRequesterFn
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: headerRequesterFn }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: headerRequesterFn }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: headerRequesterFn }
+
+      - name: bodyRequesterFn
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: bodyRequesterFn }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: bodyRequesterFn }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: bodyRequesterFn }
+
+      - name: headerVerifierFn
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: headerVerifierFn }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: headerVerifierFn }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: headerVerifierFn }
+
+      - name: blockBroadcasterFn
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: blockBroadcasterFn }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: blockBroadcasterFn }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: blockBroadcasterFn }
+
+      - name: chainHeightFn
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: chainHeightFn }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: chainHeightFn }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: chainHeightFn }
+
+      - name: headersInsertFn
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: headersInsertFn }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: headersInsertFn }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: headersInsertFn }
+
+      - name: chainInsertFn
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: chainInsertFn }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: chainInsertFn }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: chainInsertFn }
+
+      - name: peerDropFn
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: peerDropFn }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: peerDropFn }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: peerDropFn }
+
+      - name: blockAnnounce
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: blockAnnounce }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: blockAnnounce }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: blockAnnounce }
+
+      - name: headerFilterTask
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: headerFilterTask }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: headerFilterTask }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: headerFilterTask }
+
+      - name: bodyFilterTask
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: bodyFilterTask }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: bodyFilterTask }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: bodyFilterTask }
+
+      - name: blockOrHeaderInject
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: blockOrHeaderInject }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: blockOrHeaderInject }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: blockOrHeaderInject }
+
+      - name: BlockFetcher
+        kind: type
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: BlockFetcher }
+
+      - name: blockOrHeaderInject.number
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: number, receiver: blockOrHeaderInject }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: number, receiver: blockOrHeaderInject }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: number, receiver: blockOrHeaderInject }
+
+      - name: blockOrHeaderInject.hash
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: hash, receiver: blockOrHeaderInject }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: hash, receiver: blockOrHeaderInject }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: hash, receiver: blockOrHeaderInject }
+
+      - name: NewBlockFetcher
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: NewBlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: NewBlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: NewBlockFetcher }
+
+
+      - name: BlockFetcher.Start
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: Start, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: Start, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: Start, receiver: BlockFetcher }
+
+
+      - name: BlockFetcher.Stop
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: Stop, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: Stop, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: Stop, receiver: BlockFetcher }
+
+
+      - name: errTerminatedBlockFetcher
+        kind: var
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: errTerminated }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: errTerminatedBlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: errTerminated }
+        notes: &errTerminatedNote "Renamed from errTerminated (collides with var in tx_fetcher.go, same package)"
+
+
+      - name: BlockFetcher.Notify
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: Notify, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: Notify, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: Notify, receiver: BlockFetcher }
+        notes: *errTerminatedNote
+
+
+      - name: BlockFetcher.Enqueue
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: Enqueue, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: Enqueue, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: Enqueue, receiver: BlockFetcher }
+        notes: *errTerminatedNote
+
+
+      - name: BlockFetcher.FilterHeaders
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: FilterHeaders, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: FilterHeaders, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: FilterHeaders, receiver: BlockFetcher }
+
+
+      - name: BlockFetcher.FilterBodies
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: FilterBodies, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: FilterBodies, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: FilterBodies, receiver: BlockFetcher }
+
+
+      - name: BlockFetcher.loop
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: loop, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: loop, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: loop, receiver: BlockFetcher }
+        notes: "WithBody API changed upstream in [#29482](https://github.com/ethereum/go-ethereum/pull/29482) — now takes types.Body{} instead of separate args"
+
+
+      - name: BlockFetcher.rescheduleFetch
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: rescheduleFetch, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: rescheduleFetch, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: rescheduleFetch, receiver: BlockFetcher }
+
+
+      - name: BlockFetcher.rescheduleComplete
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: rescheduleComplete, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: rescheduleComplete, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: rescheduleComplete, receiver: BlockFetcher }
+
+
+      - name: BlockFetcher.enqueue
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: enqueue, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: enqueue, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: enqueue, receiver: BlockFetcher }
+
+
+      - name: BlockFetcher.importHeaders
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: importHeaders, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: importHeaders, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: importHeaders, receiver: BlockFetcher }
+
+
+      - name: BlockFetcher.importBlocks
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: importBlocks, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: importBlocks, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: importBlocks, receiver: BlockFetcher }
+
+
+      - name: BlockFetcher.forgetHash
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: forgetHash, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: forgetHash, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: forgetHash, receiver: BlockFetcher }
+
+
+      - name: BlockFetcher.forgetBlock
+        original: { source: purge1, file: "eth/fetcher/block_fetcher.go", func: forgetBlock, receiver: BlockFetcher }
+        current:  { file: "eth/fetcher/block_fetcher_pow.go", func: forgetBlock, receiver: BlockFetcher }
+        core_geth: { file: "eth/fetcher/block_fetcher.go", func: forgetBlock, receiver: BlockFetcher }
+
+
+  - name: Synchronization
+    mappings:
+      - name: sync timing consts
+        kind: const
+        original: { source: purge1, file: "eth/sync.go", func: forceSyncCycle }
+        current:  { file: "eth/sync_pow.go", func: forceSyncCycle }
+        core_geth: { file: "eth/sync.go", func: forceSyncCycle }
+        notes: "forceSyncCycle, txsyncPackSize"
+
+      - name: chainSyncer
+        kind: type
+        original: { source: purge1, file: "eth/sync.go", func: chainSyncer }
+        current:  { file: "eth/sync_pow.go", func: chainSyncer }
+        core_geth: { file: "eth/sync.go", func: chainSyncer }
+
+      - name: chainSyncOp
+        kind: type
+        original: { source: purge1, file: "eth/sync.go", func: chainSyncOp }
+        current:  { file: "eth/sync_pow.go", func: chainSyncOp }
+        core_geth: { file: "eth/sync.go", func: chainSyncOp }
+
+      - name: newChainSyncer
+        original: { source: purge1, file: "eth/sync.go", func: newChainSyncer }
+        current:  { file: "eth/sync_pow.go", func: newChainSyncer }
+        core_geth: { file: "eth/sync.go", func: newChainSyncer }
+
+
+      - name: chainSyncer.handlePeerEvent
+        original: { source: purge1, file: "eth/sync.go", func: handlePeerEvent, receiver: chainSyncer }
+        current:  { file: "eth/sync_pow.go", func: handlePeerEvent, receiver: chainSyncer }
+        core_geth: { file: "eth/sync.go", func: handlePeerEvent, receiver: chainSyncer }
+
+
+      - name: chainSyncer.loop
+        original: { source: purge1, file: "eth/sync.go", func: loop, receiver: chainSyncer }
+        current:  { file: "eth/sync_pow.go", func: loop, receiver: chainSyncer }
+        core_geth: { file: "eth/sync.go", func: loop, receiver: chainSyncer }
+        notes: "StopInsert → InterruptInsert(true) per [#32067](https://github.com/ethereum/go-ethereum/pull/32067)"
+
+
+      - name: chainSyncer.nextSyncOp
+        original: { source: purge1, file: "eth/sync.go", func: nextSyncOp, receiver: chainSyncer }
+        current:  { file: "eth/sync_pow.go", func: nextSyncOp, receiver: chainSyncer }
+        core_geth: { file: "eth/sync.go", func: nextSyncOp, receiver: chainSyncer }
+        notes: "Removed post-merge conditions (beacon sync, TTD checks) — ETC is perpetual PoW"
+
+
+      - name: peerToSyncOp
+        original: { source: purge1, file: "eth/sync.go", func: peerToSyncOp }
+        current:  { file: "eth/sync_pow.go", func: peerToSyncOp }
+        core_geth: { file: "eth/sync.go", func: peerToSyncOp }
+
+
+      - name: chainSyncer.modeAndLocalHead
+        original: { source: purge1, file: "eth/sync.go", func: modeAndLocalHead, receiver: chainSyncer }
+        current:  { file: "eth/sync_pow.go", func: modeAndLocalHead, receiver: chainSyncer }
+        core_geth: { file: "eth/sync.go", func: modeAndLocalHead, receiver: chainSyncer }
+
+
+      - name: chainSyncer.startSync
+        original: { source: purge1, file: "eth/sync.go", func: startSync, receiver: chainSyncer }
+        current:  { file: "eth/sync_pow.go", func: startSync, receiver: chainSyncer }
+        core_geth: { file: "eth/sync.go", func: startSync, receiver: chainSyncer }
+
+
+      - name: handler.doSync
+        original: { source: purge1, file: "eth/sync.go", func: doSync, receiver: handler }
+        current:  { file: "eth/sync_pow.go", func: doSync, receiver: handler }
+        core_geth: { file: "eth/sync.go", func: doSync, receiver: handler }
+        reviewed: true
+
+
+  - name: Downloader
+    mappings:
+      - name: downloader error vars
+        kind: var
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: errUnknownPeer }
+        current:  { file: "eth/downloader/downloader_pow.go", func: errUnknownPeer }
+        core_geth: { file: "eth/downloader/downloader.go", func: errUnknownPeer }
+        notes: "errUnknownPeer, errBusy, errNoSyncActive, errTooOld"
+
+      - name: MaxSkeletonSize
+        kind: var
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: MaxBlockFetch }
+        current:  { file: "eth/downloader/downloader_pow.go", func: MaxSkeletonSize }
+        core_geth: { file: "eth/downloader/downloader.go", func: MaxBlockFetch }
+        notes: >-
+          Only MaxSkeletonSize retained from the original var block — rest live in upstream downloader.go.
+          Used in fetchHeadersPoW to set the number of skeleton header fetches during initial sync.
+
+      - name: Downloader.LegacySync
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: LegacySync, receiver: Downloader }
+        current:  { file: "eth/downloader/downloader_pow.go", func: LegacySync, receiver: Downloader }
+        core_geth: { file: "eth/downloader/downloader.go", func: LegacySync, receiver: Downloader }
+        reviewed: true
+
+      - name: Downloader.synchronisePoW
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: synchronise, receiver: Downloader }
+        current:  { file: "eth/downloader/downloader_pow.go", func: synchronisePoW, receiver: Downloader }
+        core_geth: { file: "eth/downloader/downloader.go", func: synchronise, receiver: Downloader }
+        notes: >-
+          Renamed from synchronise. Removed `beaconMode`/`beaconPing` params and
+          `ttd` (not applicable to ETC perpetual PoW). Otherwise identical to pre-purge.
+
+      - name: Downloader.syncWithPeer
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: syncWithPeer, receiver: Downloader }
+        current:  { file: "eth/downloader/downloader_pow.go", func: syncWithPeer, receiver: Downloader }
+        core_geth: { file: "eth/downloader/downloader.go", func: syncWithPeer, receiver: Downloader }
+        notes: >-
+          Based on the `!beaconMode` branch of pre-purge `syncWithPeer`. Removed
+          skeleton sync, TTD checks, and beacon-related logic. Added upstream's
+          `chainCutoffNumber` / `InsertHeadersBeforeCutoff` path for ancient headers.
+          Core-geth ref: same function name, same peer-based flow.
+
+      - name: Downloader.fetchHead
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: fetchHead, receiver: Downloader }
+        current:  { file: "eth/downloader/downloader_pow.go", func: fetchHead, receiver: Downloader }
+        core_geth: { file: "eth/downloader/downloader.go", func: fetchHead, receiver: Downloader }
+        notes: "Diffs: LightSync fetch mode not needed ([#29711](https://github.com/ethereum/go-ethereum/pull/29711))"
+
+      - name: Downloader.findAncestor
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: findAncestor, receiver: Downloader }
+        current:  { file: "eth/downloader/downloader_pow.go", func: findAncestor, receiver: Downloader }
+        core_geth: { file: "eth/downloader/downloader.go", func: findAncestor, receiver: Downloader }
+        notes: "Diffs: lightMaxForkAncestry + CHT floor block removed, d.lightchain→d.blockchain (LightSync was dead code — [#29711](https://github.com/ethereum/go-ethereum/pull/29711))"
+
+
+      - name: calculateRequestSpan
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: calculateRequestSpan }
+        current:  { file: "eth/downloader/downloader_pow.go", func: calculateRequestSpan }
+        core_geth: { file: "eth/downloader/downloader.go", func: calculateRequestSpan }
+
+      - name: Downloader.findAncestorSpanSearch
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: findAncestorSpanSearch, receiver: Downloader }
+        current:  { file: "eth/downloader/downloader_pow.go", func: findAncestorSpanSearch, receiver: Downloader }
+        core_geth: { file: "eth/downloader/downloader.go", func: findAncestorSpanSearch, receiver: Downloader }
+        notes: &lightchainSubstituted "d.lightchain replaced with d.blockchain — semantically identical since BlockChain embeds LightChain; LightSync removed upstream in [#29711](https://github.com/ethereum/go-ethereum/pull/29711)"
+
+      - name: Downloader.findAncestorBinarySearch
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: findAncestorBinarySearch, receiver: Downloader }
+        current:  { file: "eth/downloader/downloader_pow.go", func: findAncestorBinarySearch, receiver: Downloader }
+        core_geth: { file: "eth/downloader/downloader.go", func: findAncestorBinarySearch, receiver: Downloader }
+        notes: *lightchainSubstituted
+
+
+      - name: Downloader.fetchHeadersPoW
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: fetchHeaders, receiver: Downloader }
+        current:  { file: "eth/downloader/downloader_pow.go", func: fetchHeadersPoW, receiver: Downloader }
+        core_geth: { file: "eth/downloader/downloader.go", func: fetchHeaders, receiver: Downloader }
+        notes: "Renamed from fetchHeaders. Diffs: LightSync head branch removed ([#29711](https://github.com/ethereum/go-ethereum/pull/29711))"
+
+      - name: Downloader.fillHeaderSkeleton
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: fillHeaderSkeleton, receiver: Downloader }
+        current:  { file: "eth/downloader/downloader_pow.go", func: fillHeaderSkeleton, receiver: Downloader }
+        core_geth: { file: "eth/downloader/downloader.go", func: fillHeaderSkeleton, receiver: Downloader }
+        notes: "Diffs: receives queueWithHeaders param instead of using d.queue inline header fields"
+
+      - name: Downloader.processHeadersPoW
+        original: { source: purge2, file: "eth/downloader/downloader.go", func: processHeaders, receiver: Downloader }
+        current:  { file: "eth/downloader/downloader_pow.go", func: processHeadersPoW, receiver: Downloader }
+        core_geth: { file: "eth/downloader/downloader.go", func: processHeaders, receiver: Downloader }
+        notes: >-
+          Removed `beaconMode` param, TTD transition rejection, and `LightSync` branches
+          (not applicable to ETC). Added upstream's `chainCutoffNumber` / `InsertHeadersBeforeCutoff`
+          path for ancient headers. The `InsertHeaderChain` call for snap sync headers is retained
+          from the pre-purge version — ensures TDs are computed and persisted during header download.
+
+      - name: Downloader.fetchHeadersByNumber
+        original: { source: purge1, file: "eth/downloader/fetchers.go", func: fetchHeadersByNumber, receiver: Downloader }
+        current: { file: "eth/downloader/downloader_pow.go", func: fetchHeadersByNumber, receiver: Downloader }
+        core_geth: { file: "eth/downloader/fetchers.go", func: fetchHeadersByNumber, receiver: Downloader }
+
+  - name: Downloader Queue
+    mappings:
+      - name: queueWithHeaders
+        kind: type
+        original: { source: purge2, file: "eth/downloader/queue.go", func: queue }
+        current: { file: "eth/downloader/queue_pow.go", func: queueWithHeaders }
+        core_geth: { file: "eth/downloader/queue.go", func: queue }
+        notes: "Header fields extracted from pre-purge queue struct into a wrapper that embeds *queue — avoids patching upstream queue.go directly"
+        reviewed: true
+
+      - name: newQueueWithHeaders
+        current: { file: "eth/downloader/queue_pow.go", func: newQueueWithHeaders }
+        notes: "NEW-ETC: factory for queueWithHeaders wrapper. Installs revokeHook on queue so that queue.Revoke (called from UnregisterPeer) also revokes pending header requests."
+
+      - name: queueWithHeaders.ResetHeaders
+        original: { source: purge2, file: "eth/downloader/queue.go", func: Reset, receiver: queue }
+        current:  { file: "eth/downloader/queue_pow.go", func: ResetHeaders, receiver: queueWithHeaders }
+        core_geth: { file: "eth/downloader/queue.go", func: Reset, receiver: queue }
+        notes: "Adapted: wraps queue.Reset with header-specific reset logic"
+        reviewed: true
+
+      - name: queueWithHeaders.PendingHeaders
+        original: { source: purge2, file: "eth/downloader/queue.go", func: PendingHeaders, receiver: queue }
+        current:  { file: "eth/downloader/queue_pow.go", func: PendingHeaders, receiver: queueWithHeaders }
+        core_geth: { file: "eth/downloader/queue.go", func: PendingHeaders, receiver: queue }
+        reviewed: true
+
+      - name: queueWithHeaders.ScheduleSkeleton
+        original: { source: purge2, file: "eth/downloader/queue.go", func: ScheduleSkeleton, receiver: queue }
+        current:  { file: "eth/downloader/queue_pow.go", func: ScheduleSkeleton, receiver: queueWithHeaders }
+        core_geth: { file: "eth/downloader/queue.go", func: ScheduleSkeleton, receiver: queue }
+        reviewed: true
+
+      - name: queueWithHeaders.RetrieveHeaders
+        original: { source: purge2, file: "eth/downloader/queue.go", func: RetrieveHeaders, receiver: queue }
+        current:  { file: "eth/downloader/queue_pow.go", func: RetrieveHeaders, receiver: queueWithHeaders }
+        core_geth: { file: "eth/downloader/queue.go", func: RetrieveHeaders, receiver: queue }
+        reviewed: true
+
+      - name: queueWithHeaders.ReserveHeaders
+        original: { source: purge2, file: "eth/downloader/queue.go", func: ReserveHeaders, receiver: queue }
+        current:  { file: "eth/downloader/queue_pow.go", func: ReserveHeaders, receiver: queueWithHeaders }
+        core_geth: { file: "eth/downloader/queue.go", func: ReserveHeaders, receiver: queue }
+        reviewed: true
+
+      - name: queueWithHeaders.ExpireHeaders
+        original: { source: purge2, file: "eth/downloader/queue.go", func: ExpireHeaders, receiver: queue }
+        current:  { file: "eth/downloader/queue_pow.go", func: ExpireHeaders, receiver: queueWithHeaders }
+        core_geth: { file: "eth/downloader/queue.go", func: ExpireHeaders, receiver: queue }
+        reviewed: true
+
+      - name: queueWithHeaders.DeliverHeaders
+        original: { source: purge2, file: "eth/downloader/queue.go", func: DeliverHeaders, receiver: queue }
+        current:  { file: "eth/downloader/queue_pow.go", func: DeliverHeaders, receiver: queueWithHeaders }
+        core_geth: { file: "eth/downloader/queue.go", func: DeliverHeaders, receiver: queue }
+        reviewed: true
+
+  - name: Concurrent Header Fetcher
+    mappings:
+      - name: headerQueue
+        kind: type
+        original: { source: purge2, file: "eth/downloader/fetchers_concurrent_headers.go", func: headerQueue }
+        current:  { file: "eth/downloader/fetchers_concurrent_headers_pow.go", func: headerQueue }
+        core_geth: { file: "eth/downloader/fetchers_concurrent_headers.go", func: headerQueue }
+
+      - name: headerQueue.waker
+        original: { source: purge2, file: "eth/downloader/fetchers_concurrent_headers.go", func: waker, receiver: headerQueue }
+        current:  { file: "eth/downloader/fetchers_concurrent_headers_pow.go", func: waker, receiver: headerQueue }
+        core_geth: { file: "eth/downloader/fetchers_concurrent_headers.go", func: waker, receiver: headerQueue }
+
+
+      - name: headerQueue.pending
+        original: { source: purge2, file: "eth/downloader/fetchers_concurrent_headers.go", func: pending, receiver: headerQueue }
+        current:  { file: "eth/downloader/fetchers_concurrent_headers_pow.go", func: pending, receiver: headerQueue }
+        core_geth: { file: "eth/downloader/fetchers_concurrent_headers.go", func: pending, receiver: headerQueue }
+
+
+      - name: headerQueue.capacity
+        original: { source: purge2, file: "eth/downloader/fetchers_concurrent_headers.go", func: capacity, receiver: headerQueue }
+        current:  { file: "eth/downloader/fetchers_concurrent_headers_pow.go", func: capacity, receiver: headerQueue }
+        core_geth: { file: "eth/downloader/fetchers_concurrent_headers.go", func: capacity, receiver: headerQueue }
+
+
+      - name: headerQueue.updateCapacity
+        original: { source: purge2, file: "eth/downloader/fetchers_concurrent_headers.go", func: updateCapacity, receiver: headerQueue }
+        current:  { file: "eth/downloader/fetchers_concurrent_headers_pow.go", func: updateCapacity, receiver: headerQueue }
+        core_geth: { file: "eth/downloader/fetchers_concurrent_headers.go", func: updateCapacity, receiver: headerQueue }
+
+
+      - name: headerQueue.reserve
+        original: { source: purge2, file: "eth/downloader/fetchers_concurrent_headers.go", func: reserve, receiver: headerQueue }
+        current:  { file: "eth/downloader/fetchers_concurrent_headers_pow.go", func: reserve, receiver: headerQueue }
+        core_geth: { file: "eth/downloader/fetchers_concurrent_headers.go", func: reserve, receiver: headerQueue }
+
+
+      - name: headerQueue.unreserve
+        original: { source: purge2, file: "eth/downloader/fetchers_concurrent_headers.go", func: unreserve, receiver: headerQueue }
+        current:  { file: "eth/downloader/fetchers_concurrent_headers_pow.go", func: unreserve, receiver: headerQueue }
+        core_geth: { file: "eth/downloader/fetchers_concurrent_headers.go", func: unreserve, receiver: headerQueue }
+
+
+      - name: headerQueue.request
+        original: { source: purge2, file: "eth/downloader/fetchers_concurrent_headers.go", func: request, receiver: headerQueue }
+        current:  { file: "eth/downloader/fetchers_concurrent_headers_pow.go", func: request, receiver: headerQueue }
+        core_geth: { file: "eth/downloader/fetchers_concurrent_headers.go", func: request, receiver: headerQueue }
+
+
+      - name: headerQueue.deliver
+        original: { source: purge2, file: "eth/downloader/fetchers_concurrent_headers.go", func: deliver, receiver: headerQueue }
+        current:  { file: "eth/downloader/fetchers_concurrent_headers_pow.go", func: deliver, receiver: headerQueue }
+        core_geth: { file: "eth/downloader/fetchers_concurrent_headers.go", func: deliver, receiver: headerQueue }
+
+
+  - name: Protocol Handlers
+    mappings:
+      - name: handleNewBlockhashesPow
+        original: { source: purge1, file: "eth/protocols/eth/handlers.go", func: handleNewBlockhashes }
+        current:  { file: "eth/protocols/eth/handlers_pow.go", func: handleNewBlockhashesPow }
+        core_geth: { file: "eth/protocols/eth/handlers.go", func: handleNewBlockhashes }
+        notes: "Renamed from handleNewBlockhashes to handleNewBlockhashesPow. Uses `return err` without errDecode wrapping, consistent with upstream v1.16.8 which removed errDecode from all handlers."
+
+      - name: handleNewBlockPow
+        original: { source: purge1, file: "eth/protocols/eth/handlers.go", func: handleNewBlock }
+        current:  { file: "eth/protocols/eth/handlers_pow.go", func: handleNewBlockPow }
+        core_geth: { file: "eth/protocols/eth/handlers.go", func: handleNewBlock }
+        notes: "Renamed from handleNewBlock to handleNewBlockPow. Uses `return err` without errDecode wrapping, consistent with upstream v1.16.8 which removed errDecode from all handlers."
+
+  - name: Protocol Types
+    mappings:
+      - name: ETH68 const + protocolLengths
+        kind: const
+        original: { source: eth68_base, file: "eth/protocols/eth/protocol.go", func: ETH68 }
+        current:  { file: "eth/protocols/eth/protocol_pow.go", func: ETH68 }
+        notes: "ETH68 constant and init() that registers protocolLengths[ETH68]=17. Upstream v1.17.2 dropped ETH68 entirely (only ETH69 remains)."
+
+      - name: GetProtocolVersions
+        current: { file: "eth/protocols/eth/protocol_pow.go", func: GetProtocolVersions }
+        notes: "NEW-ETC: Returns protocol version list filtered by PoW/PoS — PoW includes ETH68 for NewBlock messages. Moved from protocol.go to protocol_pow.go in v1.17.2."
+
+      - name: StatusPacket68
+        kind: type
+        original: { source: eth68_base, file: "eth/protocols/eth/protocol.go", func: StatusPacket68 }
+        current:  { file: "eth/protocols/eth/protocol_pow.go", func: StatusPacket68 }
+        notes: "ETH68 status packet with TD field. Upstream v1.17.2 renamed StatusPacket69 to StatusPacket and removed StatusPacket68."
+
+      - name: NewBlockHashesPacket
+        kind: type
+        original: { source: eth68_base, file: "eth/protocols/eth/protocol.go", func: NewBlockHashesPacket }
+        current:  { file: "eth/protocols/eth/protocol_pow.go", func: NewBlockHashesPacket }
+        notes: "Block hash announcement packet. Removed from upstream v1.17.2 protocol.go."
+
+      - name: NewBlockPacket
+        kind: type
+        original: { source: eth68_base, file: "eth/protocols/eth/protocol.go", func: NewBlockPacket }
+        current:  { file: "eth/protocols/eth/protocol_pow.go", func: NewBlockPacket }
+        notes: "Block propagation packet with TD. Removed from upstream v1.17.2 protocol.go. Includes sanityCheck() method (NEW-ETC)."
+
+      - name: BlockBodiesResponse.Unpack
+        original: { source: eth68_base, file: "eth/protocols/eth/protocol.go", func: Unpack, receiver: BlockBodiesResponse }
+        current:  { file: "eth/protocols/eth/protocol_pow.go", func: Unpack, receiver: BlockBodiesResponse }
+        notes: "Adapted: v1.16.8 returned (txs, uncles, withdrawals); v1.17.2 returns (txs, uncles) only, uses body.Transactions.Items()/body.Uncles.Items() due to BlockBody change to rlp.RawList."
+
+  - name: Protocol Handshake
+    mappings:
+      - name: Peer.Handshake68PoW
+        current: { file: "eth/protocols/eth/handshake_pow.go", func: Handshake68PoW, receiver: Peer }
+        notes: "NEW-ETC: PoW handshake variant that exchanges TD for peer synchronization. Moved from handshake.go to handshake_pow.go in v1.17.2."
+
+      - name: Peer.readStatus68
+        original: { source: eth68_base, file: "eth/protocols/eth/handshake.go", func: readStatus68, receiver: Peer }
+        current:  { file: "eth/protocols/eth/handshake_pow.go", func: readStatus68, receiver: Peer }
+        notes: "ETH68 status message reader. Upstream v1.17.2 renamed readStatus69 to readStatus and removed readStatus68."
+
+  - name: Protocol Peers
+    mappings:
+      - name: peer PoW consts
+        kind: const
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: maxKnownBlocks }
+        current:  { file: "eth/protocols/eth/peer_pow.go", func: maxKnownBlocks }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: maxKnownBlocks }
+        notes: "Original const block had both block and tx consts together. Tx consts (maxKnownTxs, maxQueuedTxs, maxQueuedTxAnns) remain in peer.go since tx propagation is not PoW-specific. Only block consts were extracted here."
+        reviewed: true
+
+      - name: blockPropagation
+        kind: type
+        original: { source: purge1, file: "eth/protocols/eth/broadcast.go", func: blockPropagation }
+        current:  { file: "eth/protocols/eth/peer_pow.go", func: blockPropagation }
+        core_geth: { file: "eth/protocols/eth/broadcast.go", func: blockPropagation }
+        notes: "Moved from broadcast.go to peer_pow.go"
+        reviewed: true
+
+      - name: PoWPeerExtension
+        kind: type
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: Peer, lines: "75-80" }
+        current: { file: "eth/protocols/eth/peer_pow.go", func: PoWPeerExtension }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: Peer, lines: "81-83" }
+        notes: "Extracted from Peer struct fields (head, td, knownBlocks, queuedBlocks, queuedBlockAnns) into a separate struct to avoid patching upstream peer.go"
+        reviewed: true
+
+      - name: Peer.InitPoWExtension
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: NewPeer, lines: "105-107" }
+        current: { file: "eth/protocols/eth/peer_pow.go", func: InitPoWExtension, receiver: Peer }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: NewPeer, lines: "107-109" }
+        notes: "Extracted from NewPeer — initializes the PoW-specific fields (head, td, knownBlocks, queuedBlocks, queuedBlockAnns) that were previously set inline in the Peer constructor. Transaction fields (txBroadcast, txAnnounce, knownTxs) remain in upstream NewPeer since they are not PoW-specific."
+        reviewed: true
+
+      - name: Peer.markBlock
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: markBlock, receiver: Peer }
+        current:  { file: "eth/protocols/eth/peer_pow.go", func: markBlock, receiver: Peer }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: markBlock, receiver: Peer }
+        reviewed: true
+
+      - name: Peer.KnownBlock
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: KnownBlock, receiver: Peer }
+        current:  { file: "eth/protocols/eth/peer_pow.go", func: KnownBlock, receiver: Peer }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: KnownBlock, receiver: Peer }
+        reviewed: true
+
+      - name: Peer.Head
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: Head, receiver: Peer }
+        current:  { file: "eth/protocols/eth/peer_pow.go", func: Head, receiver: Peer }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: Head, receiver: Peer }
+        reviewed: true
+
+      - name: Peer.SetHead
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: SetHead, receiver: Peer }
+        current:  { file: "eth/protocols/eth/peer_pow.go", func: SetHead, receiver: Peer }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: SetHead, receiver: Peer }
+        reviewed: true
+
+      - name: Peer.AsyncSendNewBlock
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: AsyncSendNewBlock, receiver: Peer }
+        current:  { file: "eth/protocols/eth/peer_pow.go", func: AsyncSendNewBlock, receiver: Peer }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: AsyncSendNewBlock, receiver: Peer }
+        reviewed: true
+
+      - name: Peer.AsyncSendNewBlockHash
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: AsyncSendNewBlockHash, receiver: Peer }
+        current:  { file: "eth/protocols/eth/peer_pow.go", func: AsyncSendNewBlockHash, receiver: Peer }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: AsyncSendNewBlockHash, receiver: Peer }
+        reviewed: true
+
+      - name: Peer.SendNewBlock
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: SendNewBlock, receiver: Peer }
+        current:  { file: "eth/protocols/eth/peer_pow.go", func: SendNewBlock, receiver: Peer }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: SendNewBlock, receiver: Peer }
+        reviewed: true
+
+      - name: Peer.SendNewBlockHashes
+        original: { source: purge1, file: "eth/protocols/eth/peer.go", func: SendNewBlockHashes, receiver: Peer }
+        current:  { file: "eth/protocols/eth/peer_pow.go", func: SendNewBlockHashes, receiver: Peer }
+        core_geth: { file: "eth/protocols/eth/peer.go", func: SendNewBlockHashes, receiver: Peer }
+        reviewed: true
+
+      - name: Peer.broadcastBlocksPoW
+        original: { source: purge1, file: "eth/protocols/eth/broadcast.go", func: broadcastBlocks, receiver: Peer }
+        current: { file: "eth/protocols/eth/peer_pow.go", func: broadcastBlocksPoW, receiver: Peer }
+        core_geth: { file: "eth/protocols/eth/broadcast.go", func: broadcastBlocks, receiver: Peer }
+        notes: "Renamed from broadcastBlocks. Channels moved to powExt wrapper."
+        reviewed: true
+
+  - name: Handler
+    mappings:
+      - name: ethHandler.handleBlockAnnounces
+        original: { source: purge1, file: "eth/handler_eth.go", func: handleBlockAnnounces, receiver: ethHandler }
+        current: { file: "eth/handler_pow.go", func: handleBlockAnnounces, receiver: ethHandler }
+        core_geth: { file: "eth/handler_eth.go", func: handleBlockAnnounces, receiver: ethHandler }
+        notes: "Removed PoS merger check (not applicable to ETC)."
+        reviewed: true
+
+      - name: ethHandler.handleBlockBroadcast
+        original: { source: purge1, file: "eth/handler_eth.go", func: handleBlockBroadcast, receiver: ethHandler }
+        current: { file: "eth/handler_pow.go", func: handleBlockBroadcast, receiver: ethHandler }
+        core_geth: { file: "eth/handler_eth.go", func: handleBlockBroadcast, receiver: ethHandler }
+        notes: "Removed PoS merger check (not applicable to ETC)."
+        reviewed: true
+
+      - name: handler.BroadcastBlock
+        original: { source: purge1, file: "eth/handler.go", func: BroadcastBlock, receiver: handler }
+        current:  { file: "eth/handler_pow.go", func: BroadcastBlock, receiver: handler }
+        core_geth: { file: "eth/handler.go", func: BroadcastBlock, receiver: handler }
+        reviewed: true
+
+      - name: handler.startBlockFetcher
+        original: { source: purge1, file: "eth/handler.go", func: newHandler, receiver: "", lines: "208-278" }
+        current: { file: "eth/handler_pow.go", func: startBlockFetcher, receiver: handler }
+        core_geth: { file: "eth/handler.go", func: newHandler, receiver: "", lines: "213-298" }
+        notes: "Extracted from newHandler() inline code into a separate method. Removed PoS merger/TDD checks (not applicable to ETC)."
+        reviewed: true
+
+  - name: Peer Set
+    mappings:
+      - name: peerSet.peerWithHighestTD
+        original: { source: purge1, file: "eth/peerset.go", func: peerWithHighestTD, receiver: peerSet }
+        current:  { file: "eth/peerset_pow.go", func: peerWithHighestTD, receiver: peerSet }
+        core_geth: { file: "eth/peerset.go", func: peerWithHighestTD, receiver: peerSet }
+
+      - name: peerSet.peersWithoutBlock
+        original: { source: purge1, file: "eth/peerset.go", func: peersWithoutBlock, receiver: peerSet }
+        current:  { file: "eth/peerset_pow.go", func: peersWithoutBlock, receiver: peerSet }
+        core_geth: { file: "eth/peerset.go", func: peersWithoutBlock, receiver: peerSet }
+
+  - name: API Backend
+    mappings:
+      - name: EthAPIBackend.GetTd
+        original: { source: purge1, file: "eth/api_backend.go", func: GetTd, receiver: EthAPIBackend }
+        current:  { file: "eth/api_backend_pow.go", func: GetTd, receiver: EthAPIBackend }
+        core_geth: { file: "eth/api_backend.go", func: GetTd, receiver: EthAPIBackend }
+
+      - name: BlockChainAPI.rpcMarshalHeader
+        original: { source: purge5, file: "internal/ethapi/api.go", func: rpcMarshalHeader, receiver: BlockChainAPI }
+        current:  { file: "internal/ethapi/api_pow.go", func: rpcMarshalHeader, receiver: BlockChainAPI }
+        notes: "Wraps RPCMarshalHeader and injects totalDifficulty field."
+
+      - name: BlockChainAPI.rpcMarshalBlock
+        original: { source: purge5, file: "internal/ethapi/api.go", func: rpcMarshalBlock, receiver: BlockChainAPI }
+        current:  { file: "internal/ethapi/api_pow.go", func: rpcMarshalBlock, receiver: BlockChainAPI }
+        notes: "Wraps RPCMarshalBlock and injects totalDifficulty field when inclTx is true."
+
+  - name: Ethash Algorithm
+    mappings:
+      - name: ethash algorithm consts
+        kind: const
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: datasetInitBytes }
+        current:  { file: "consensus/ethash/algorithm.go", func: datasetInitBytes }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: datasetInitBytes }
+        notes: "datasetInitBytes, datasetGrowthBytes, cacheInitBytes, cacheGrowthBytes, epochLengthDefault, epochLengthECIP1099, mixBytes, hashBytes, hashWords, datasetParents, cacheRounds, loopAccesses, maxEpoch"
+
+      - name: ethash size tables
+        kind: var
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: datasetSizes }
+        current:  { file: "consensus/ethash/algorithm.go", func: datasetSizes }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: datasetSizes }
+        notes: "datasetSizes, cacheSizes"
+
+      - name: hasher
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: hasher }
+        current:  { file: "consensus/ethash/algorithm.go", func: hasher }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: hasher }
+
+      - name: calcEpochLength
+        original: { source: core_geth, file: "consensus/ethash/algorithm.go", func: calcEpochLength }
+        current: { file: "consensus/ethash/algorithm.go", func: calcEpochLength }
+        notes: "ECIP-1099 epoch length calculation (30000 default, 60000 after activation)"
+
+      - name: calcEpoch
+        original: { source: core_geth, file: "consensus/ethash/algorithm.go", func: calcEpoch }
+        current: { file: "consensus/ethash/algorithm.go", func: calcEpoch }
+        notes: "ECIP-1099 epoch number calculation"
+
+      - name: calcEpochBlock
+        original: { source: core_geth, file: "consensus/ethash/algorithm.go", func: calcEpochBlock }
+        current: { file: "consensus/ethash/algorithm.go", func: calcEpochBlock }
+        notes: "ECIP-1099 first block of an epoch"
+
+      - name: cacheSize
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: cacheSize }
+        current:  { file: "consensus/ethash/algorithm.go", func: cacheSize }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: cacheSize }
+
+      - name: calcCacheSize
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: calcCacheSize }
+        current:  { file: "consensus/ethash/algorithm.go", func: calcCacheSize }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: calcCacheSize }
+        notes: "epoch param kept as int (matching upstream). core-geth changed to uint64 for consistency with calcEpoch, but we prioritize minimal diff. The uint64→int cast happens in cacheSize() caller."
+
+      - name: datasetSize
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: datasetSize }
+        current:  { file: "consensus/ethash/algorithm.go", func: datasetSize }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: datasetSize }
+
+      - name: calcDatasetSize
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: calcDatasetSize }
+        current:  { file: "consensus/ethash/algorithm.go", func: calcDatasetSize }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: calcDatasetSize }
+        notes: "epoch param kept as int (matching upstream). core-geth changed to uint64 for consistency with calcEpoch, but we prioritize minimal diff. The uint64→int cast happens in datasetSize() caller."
+
+      - name: makeHasher
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: makeHasher }
+        current:  { file: "consensus/ethash/algorithm.go", func: makeHasher }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: makeHasher }
+
+      - name: seedHash
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: seedHash }
+        current:  { file: "consensus/ethash/algorithm.go", func: seedHash }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: seedHash }
+
+      - name: generateCache
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: generateCache }
+        current:  { file: "consensus/ethash/algorithm.go", func: generateCache }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: generateCache }
+        notes: "ECIP-1099 epoch params + ADAPT: `reflect.SliceHeader` → `unsafe.Slice` ([#29067](https://github.com/ethereum/go-ethereum/pull/29067))"
+
+      - name: swap
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: swap }
+        current:  { file: "consensus/ethash/algorithm.go", func: swap }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: swap }
+
+      - name: fnv
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: fnv }
+        current:  { file: "consensus/ethash/algorithm.go", func: fnv }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: fnv }
+
+      - name: fnvHash
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: fnvHash }
+        current:  { file: "consensus/ethash/algorithm.go", func: fnvHash }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: fnvHash }
+
+      - name: generateDatasetItem
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: generateDatasetItem }
+        current:  { file: "consensus/ethash/algorithm.go", func: generateDatasetItem }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: generateDatasetItem }
+
+      - name: generateDataset
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: generateDataset }
+        current:  { file: "consensus/ethash/algorithm.go", func: generateDataset }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: generateDataset }
+        notes: "ECIP-1099 epoch params + ADAPT: `reflect.SliceHeader` → `unsafe.Slice` ([#29067](https://github.com/ethereum/go-ethereum/pull/29067))"
+
+      - name: hashimoto
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: hashimoto }
+        current:  { file: "consensus/ethash/algorithm.go", func: hashimoto }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: hashimoto }
+        notes: "ADAPT: `crypto.Keccak512` removed in [#27178](https://github.com/ethereum/go-ethereum/pull/27178), replaced with `sha3.NewLegacyKeccak512()`"
+
+      - name: hashimotoLight
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: hashimotoLight }
+        current:  { file: "consensus/ethash/algorithm.go", func: hashimotoLight }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: hashimotoLight }
+
+      - name: hashimotoFull
+        original: { source: purge3, file: "consensus/ethash/algorithm.go", func: hashimotoFull }
+        current:  { file: "consensus/ethash/algorithm.go", func: hashimotoFull }
+        core_geth: { file: "consensus/ethash/algorithm.go", func: hashimotoFull }
+
+  - name: Ethash Engine
+    mappings:
+      - name: ethash mode consts
+        kind: const
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: ModeNormal }
+        current:  { file: "consensus/ethash/ethash.go", func: ModeNormal }
+        core_geth: { file: "consensus/ethash/ethash.go", func: ModeNormal }
+        notes: "ModeNormal, ModeShared, ModeTest, ModeFake, ModePoissonFake, ModeFullFake"
+
+      - name: ethash global vars
+        kind: var
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: two256 }
+        current:  { file: "consensus/ethash/ethash.go", func: two256 }
+        core_geth: { file: "consensus/ethash/ethash.go", func: two256 }
+        notes: "two256, sharedEthash, algorithmRevision, dumpMagic, ErrInvalidDumpMagic"
+
+      - name: cacheOrDataset
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: cacheOrDataset }
+        current:  { file: "consensus/ethash/ethash.go", func: cacheOrDataset }
+        core_geth: { file: "consensus/ethash/ethash.go", func: cacheOrDataset }
+
+      - name: lru
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: lru }
+        current:  { file: "consensus/ethash/ethash.go", func: lru }
+        core_geth: { file: "consensus/ethash/ethash.go", func: lru }
+
+      - name: Config
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: Config }
+        current:  { file: "consensus/ethash/ethash.go", func: Config }
+        core_geth: { file: "consensus/ethash/ethash.go", func: Config }
+
+      - name: Mode
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: Mode }
+        current:  { file: "consensus/ethash/ethash.go", func: Mode }
+        core_geth: { file: "consensus/ethash/ethash.go", func: Mode }
+
+      - name: Ethash
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: Ethash }
+        current:  { file: "consensus/ethash/ethash.go", func: Ethash }
+        core_geth: { file: "consensus/ethash/ethash.go", func: Ethash }
+        notes: "ADAPT: `hashrate` field: `metrics.Meter` → `*metrics.Meter` ([#28035](https://github.com/ethereum/go-ethereum/pull/28035))"
+
+      - name: cache
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: cache }
+        current:  { file: "consensus/ethash/ethash.go", func: cache }
+        core_geth: { file: "consensus/ethash/ethash.go", func: cache }
+
+      - name: dataset
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: dataset }
+        current:  { file: "consensus/ethash/ethash.go", func: dataset }
+        core_geth: { file: "consensus/ethash/ethash.go", func: dataset }
+
+      - name: newlru
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: newlru }
+        current:  { file: "consensus/ethash/ethash.go", func: newlru }
+        core_geth: { file: "consensus/ethash/ethash.go", func: newlru }
+
+      - name: lru.get
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: get, receiver: lru }
+        current:  { file: "consensus/ethash/ethash.go", func: get, receiver: lru }
+        core_geth: { file: "consensus/ethash/ethash.go", func: get, receiver: lru }
+        notes: "ECIP-1099 epoch length parameter added"
+
+      - name: newCache
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: newCache }
+        current:  { file: "consensus/ethash/ethash.go", func: newCache }
+        core_geth: { file: "consensus/ethash/ethash.go", func: newCache }
+
+      - name: cache.generate
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: generate, receiver: cache }
+        current:  { file: "consensus/ethash/ethash.go", func: generate, receiver: cache }
+        core_geth: { file: "consensus/ethash/ethash.go", func: generate, receiver: cache }
+        notes: "Identical to [core-geth v1.12.20](https://github.com/etclabscore/core-geth/blob/v1.12.20/consensus/ethash/ethash.go#L294). Differences vs upstream are ECIP-1099 adaptations (variable epochLength, new file naming scheme with epoch, legacy file cleanup)."
+
+      - name: cache.finalizer
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: finalizer, receiver: cache }
+        current:  { file: "consensus/ethash/ethash.go", func: finalizer, receiver: cache }
+        core_geth: { file: "consensus/ethash/ethash.go", func: finalizer, receiver: cache }
+
+      - name: newDataset
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: newDataset }
+        current:  { file: "consensus/ethash/ethash.go", func: newDataset }
+        core_geth: { file: "consensus/ethash/ethash.go", func: newDataset }
+
+      - name: dataset.generate
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: generate, receiver: dataset }
+        current:  { file: "consensus/ethash/ethash.go", func: generate, receiver: dataset }
+        core_geth: { file: "consensus/ethash/ethash.go", func: generate, receiver: dataset }
+        notes: "Identical to [core-geth v1.12.20](https://github.com/etclabscore/core-geth/blob/v1.12.20/consensus/ethash/ethash.go#L400). Differences vs upstream are ECIP-1099 adaptations (variable epochLength, new file naming scheme with epoch, legacy file cleanup)."
+
+      - name: dataset.generated
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: generated, receiver: dataset }
+        current:  { file: "consensus/ethash/ethash.go", func: generated, receiver: dataset }
+        core_geth: { file: "consensus/ethash/ethash.go", func: generated, receiver: dataset }
+
+      - name: dataset.finalizer
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: finalizer, receiver: dataset }
+        current:  { file: "consensus/ethash/ethash.go", func: finalizer, receiver: dataset }
+        core_geth: { file: "consensus/ethash/ethash.go", func: finalizer, receiver: dataset }
+
+      - name: Mode.String
+        original: { source: core_geth, file: "consensus/ethash/ethash.go", func: String, receiver: Mode }
+        current: { file: "consensus/ethash/ethash.go", func: String, receiver: Mode }
+        notes: "String representation for Mode type"
+
+      - name: init
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: init }
+        current:  { file: "consensus/ethash/ethash.go", func: init }
+        core_geth: { file: "consensus/ethash/ethash.go", func: init }
+
+      - name: isLittleEndian
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: isLittleEndian }
+        current:  { file: "consensus/ethash/ethash.go", func: isLittleEndian }
+        core_geth: { file: "consensus/ethash/ethash.go", func: isLittleEndian }
+
+      - name: memoryMap
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: memoryMap }
+        current:  { file: "consensus/ethash/ethash.go", func: memoryMap }
+        core_geth: { file: "consensus/ethash/ethash.go", func: memoryMap }
+
+      - name: memoryMapFile
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: memoryMapFile }
+        current:  { file: "consensus/ethash/ethash.go", func: memoryMapFile }
+        core_geth: { file: "consensus/ethash/ethash.go", func: memoryMapFile }
+        notes: "ADAPT: `reflect.SliceHeader` → `unsafe.Slice` ([#29067](https://github.com/ethereum/go-ethereum/pull/29067))"
+
+      - name: memoryMapAndGenerate
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: memoryMapAndGenerate }
+        current:  { file: "consensus/ethash/ethash.go", func: memoryMapAndGenerate }
+        core_geth: { file: "consensus/ethash/ethash.go", func: memoryMapAndGenerate }
+
+      - name: uint32Array2ByteArray
+        original: { source: core_geth, file: "consensus/ethash/ethash.go", func: uint32Array2ByteArray }
+        current: { file: "consensus/ethash/ethash.go", func: uint32Array2ByteArray }
+        notes: "Helper for DAG dump verification"
+
+      - name: uint32Array2Keccak256
+        original: { source: core_geth, file: "consensus/ethash/ethash.go", func: uint32Array2Keccak256 }
+        current: { file: "consensus/ethash/ethash.go", func: uint32Array2Keccak256 }
+        notes: "Helper for DAG dump verification"
+
+      - name: MakeCache
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: MakeCache }
+        current:  { file: "consensus/ethash/ethash.go", func: MakeCache }
+        core_geth: { file: "consensus/ethash/ethash.go", func: MakeCache }
+
+      - name: MakeDataset
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: MakeDataset }
+        current:  { file: "consensus/ethash/ethash.go", func: MakeDataset }
+        core_geth: { file: "consensus/ethash/ethash.go", func: MakeDataset }
+
+      - name: New
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: New }
+        current:  { file: "consensus/ethash/ethash.go", func: New }
+        core_geth: { file: "consensus/ethash/ethash.go", func: New }
+        notes: "ADAPT: `NewMeterForced()` → `NewMeter()` ([#28035](https://github.com/ethereum/go-ethereum/pull/28035))"
+
+      - name: NewTester
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: NewTester }
+        current:  { file: "consensus/ethash/ethash.go", func: NewTester }
+        core_geth: { file: "consensus/ethash/ethash.go", func: NewTester }
+
+      - name: NewFaker
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: NewFaker }
+        current:  { file: "consensus/ethash/ethash.go", func: NewFaker }
+        core_geth: { file: "consensus/ethash/ethash.go", func: NewFaker }
+
+      - name: NewFakeFailer
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: NewFakeFailer }
+        current:  { file: "consensus/ethash/ethash.go", func: NewFakeFailer }
+        core_geth: { file: "consensus/ethash/ethash.go", func: NewFakeFailer }
+
+      - name: NewFakeDelayer
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: NewFakeDelayer }
+        current:  { file: "consensus/ethash/ethash.go", func: NewFakeDelayer }
+        core_geth: { file: "consensus/ethash/ethash.go", func: NewFakeDelayer }
+
+      - name: NewPoissonFaker
+        original: { source: core_geth, file: "consensus/ethash/ethash.go", func: NewPoissonFaker }
+        current: { file: "consensus/ethash/ethash.go", func: NewPoissonFaker }
+        notes: "Poisson-distributed fake delay for testing"
+
+      - name: NewFullFaker
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: NewFullFaker }
+        current:  { file: "consensus/ethash/ethash.go", func: NewFullFaker }
+        core_geth: { file: "consensus/ethash/ethash.go", func: NewFullFaker }
+
+      - name: NewShared
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: NewShared }
+        current:  { file: "consensus/ethash/ethash.go", func: NewShared }
+        core_geth: { file: "consensus/ethash/ethash.go", func: NewShared }
+
+      - name: Ethash.Close
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: Close, receiver: Ethash }
+        current:  { file: "consensus/ethash/ethash.go", func: Close, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/ethash.go", func: Close, receiver: Ethash }
+
+      - name: Ethash.StopRemoteSealer
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: StopRemoteSealer, receiver: Ethash }
+        current:  { file: "consensus/ethash/ethash.go", func: StopRemoteSealer, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/ethash.go", func: StopRemoteSealer, receiver: Ethash }
+
+      - name: Ethash.cache
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: cache, receiver: Ethash }
+        current:  { file: "consensus/ethash/ethash.go", func: cache, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/ethash.go", func: cache, receiver: Ethash }
+
+      - name: Ethash.dataset
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: dataset, receiver: Ethash }
+        current:  { file: "consensus/ethash/ethash.go", func: dataset, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/ethash.go", func: dataset, receiver: Ethash }
+
+      - name: Ethash.Threads
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: Threads, receiver: Ethash }
+        current:  { file: "consensus/ethash/ethash.go", func: Threads, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/ethash.go", func: Threads, receiver: Ethash }
+
+      - name: Ethash.SetThreads
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: SetThreads, receiver: Ethash }
+        current:  { file: "consensus/ethash/ethash.go", func: SetThreads, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/ethash.go", func: SetThreads, receiver: Ethash }
+
+      - name: Ethash.Hashrate
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: Hashrate, receiver: Ethash }
+        current:  { file: "consensus/ethash/ethash.go", func: Hashrate, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/ethash.go", func: Hashrate, receiver: Ethash }
+        notes: "ADAPT: `.Rate1()` → `.Snapshot().Rate1()` ([#28035](https://github.com/ethereum/go-ethereum/pull/28035))"
+
+      - name: Ethash.APIs
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: APIs, receiver: Ethash }
+        current:  { file: "consensus/ethash/ethash.go", func: APIs, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/ethash.go", func: APIs, receiver: Ethash }
+
+      - name: SeedHash
+        original: { source: purge3, file: "consensus/ethash/ethash.go", func: SeedHash }
+        current:  { file: "consensus/ethash/ethash.go", func: SeedHash }
+        core_geth: { file: "consensus/ethash/ethash.go", func: SeedHash }
+
+      - name: CalcEpochLength
+        original: { source: core_geth, file: "consensus/ethash/ethash.go", func: CalcEpochLength }
+        current: { file: "consensus/ethash/ethash.go", func: CalcEpochLength }
+        notes: "Exported wrapper for ECIP-1099 epoch length"
+
+      - name: CalcEpoch
+        original: { source: core_geth, file: "consensus/ethash/ethash.go", func: CalcEpoch }
+        current: { file: "consensus/ethash/ethash.go", func: CalcEpoch }
+        notes: "Exported wrapper for ECIP-1099 epoch number"
+
+      - name: ensureSize
+        original: { source: purge3, file: "consensus/ethash/mmap_help_linux.go", func: ensureSize }
+        current:  { file: "consensus/ethash/mmap_help_linux.go", func: ensureSize }
+        core_geth: { file: "consensus/ethash/mmap_help_linux.go", func: ensureSize }
+        notes: "Also in mmap_help_other.go (build-tag variants)"
+
+  - name: Ethash Mining
+    mappings:
+      - name: sealer consts
+        kind: const
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: staleThreshold }
+        current:  { file: "consensus/ethash/sealer.go", func: staleThreshold }
+        core_geth: { file: "consensus/ethash/sealer.go", func: staleThreshold }
+        notes: "staleThreshold, remoteSealerTimeout"
+
+      - name: sealer error vars
+        kind: var
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: errNoMiningWork }
+        current:  { file: "consensus/ethash/sealer.go", func: errNoMiningWork }
+        core_geth: { file: "consensus/ethash/sealer.go", func: errNoMiningWork }
+        notes: "errNoMiningWork, errInvalidSealResult"
+
+      - name: remoteSealer
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: remoteSealer }
+        current:  { file: "consensus/ethash/sealer.go", func: remoteSealer }
+        core_geth: { file: "consensus/ethash/sealer.go", func: remoteSealer }
+
+      - name: sealTask
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: sealTask }
+        current:  { file: "consensus/ethash/sealer.go", func: sealTask }
+        core_geth: { file: "consensus/ethash/sealer.go", func: sealTask }
+
+      - name: mineResult
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: mineResult }
+        current:  { file: "consensus/ethash/sealer.go", func: mineResult }
+        core_geth: { file: "consensus/ethash/sealer.go", func: mineResult }
+
+      - name: hashrate
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: hashrate }
+        current:  { file: "consensus/ethash/sealer.go", func: hashrate }
+        core_geth: { file: "consensus/ethash/sealer.go", func: hashrate }
+
+      - name: sealWork
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: sealWork }
+        current:  { file: "consensus/ethash/sealer.go", func: sealWork }
+        core_geth: { file: "consensus/ethash/sealer.go", func: sealWork }
+
+      - name: startRemoteSealer
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: startRemoteSealer }
+        current:  { file: "consensus/ethash/sealer.go", func: startRemoteSealer }
+        core_geth: { file: "consensus/ethash/sealer.go", func: startRemoteSealer }
+
+      - name: Ethash.makePoissonFakeDelay
+        original: { source: core_geth, file: "consensus/ethash/sealer.go", func: makePoissonFakeDelay, receiver: Ethash }
+        current: { file: "consensus/ethash/sealer.go", func: makePoissonFakeDelay, receiver: Ethash }
+        notes: "Poisson-distributed fake delay for block sealing tests"
+
+      - name: Ethash.Seal
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: Seal, receiver: Ethash }
+        current:  { file: "consensus/ethash/sealer.go", func: Seal, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/sealer.go", func: Seal, receiver: Ethash }
+
+      - name: Ethash.mine
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: mine, receiver: Ethash }
+        current:  { file: "consensus/ethash/sealer.go", func: mine, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/sealer.go", func: mine, receiver: Ethash }
+
+      - name: remoteSealer.loop
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: loop, receiver: remoteSealer }
+        current:  { file: "consensus/ethash/sealer.go", func: loop, receiver: remoteSealer }
+        core_geth: { file: "consensus/ethash/sealer.go", func: loop, receiver: remoteSealer }
+
+      - name: remoteSealer.makeWork
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: makeWork, receiver: remoteSealer }
+        current:  { file: "consensus/ethash/sealer.go", func: makeWork, receiver: remoteSealer }
+        core_geth: { file: "consensus/ethash/sealer.go", func: makeWork, receiver: remoteSealer }
+
+      - name: remoteSealer.notifyWork
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: notifyWork, receiver: remoteSealer }
+        current:  { file: "consensus/ethash/sealer.go", func: notifyWork, receiver: remoteSealer }
+        core_geth: { file: "consensus/ethash/sealer.go", func: notifyWork, receiver: remoteSealer }
+
+      - name: remoteSealer.sendNotification
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: sendNotification, receiver: remoteSealer }
+        current:  { file: "consensus/ethash/sealer.go", func: sendNotification, receiver: remoteSealer }
+        core_geth: { file: "consensus/ethash/sealer.go", func: sendNotification, receiver: remoteSealer }
+
+      - name: remoteSealer.submitWork
+        original: { source: purge3, file: "consensus/ethash/sealer.go", func: submitWork, receiver: remoteSealer }
+        current:  { file: "consensus/ethash/sealer.go", func: submitWork, receiver: remoteSealer }
+        core_geth: { file: "consensus/ethash/sealer.go", func: submitWork, receiver: remoteSealer }
+
+  - name: Ethash API
+    mappings:
+      - name: errEthashStopped
+        kind: var
+        original: { source: purge3, file: "consensus/ethash/api.go", func: errEthashStopped }
+        current:  { file: "consensus/ethash/api.go", func: errEthashStopped }
+        core_geth: { file: "consensus/ethash/api.go", func: errEthashStopped }
+
+      - name: API
+        kind: type
+        original: { source: purge3, file: "consensus/ethash/api.go", func: API }
+        current:  { file: "consensus/ethash/api.go", func: API }
+        core_geth: { file: "consensus/ethash/api.go", func: API }
+
+      - name: API.GetWork
+        original: { source: purge3, file: "consensus/ethash/api.go", func: GetWork, receiver: API }
+        current:  { file: "consensus/ethash/api.go", func: GetWork, receiver: API }
+        core_geth: { file: "consensus/ethash/api.go", func: GetWork, receiver: API }
+
+      - name: API.SubmitWork
+        original: { source: purge3, file: "consensus/ethash/api.go", func: SubmitWork, receiver: API }
+        current:  { file: "consensus/ethash/api.go", func: SubmitWork, receiver: API }
+        core_geth: { file: "consensus/ethash/api.go", func: SubmitWork, receiver: API }
+
+      - name: API.SubmitHashrate
+        original: { source: purge3, file: "consensus/ethash/api.go", func: SubmitHashrate, receiver: API }
+        current:  { file: "consensus/ethash/api.go", func: SubmitHashrate, receiver: API }
+        core_geth: { file: "consensus/ethash/api.go", func: SubmitHashrate, receiver: API }
+
+      - name: API.GetHashrate
+        original: { source: purge3, file: "consensus/ethash/api.go", func: GetHashrate, receiver: API }
+        current:  { file: "consensus/ethash/api.go", func: GetHashrate, receiver: API }
+        core_geth: { file: "consensus/ethash/api.go", func: GetHashrate, receiver: API }
+
+  - name: Ethash Verification
+    mappings:
+      - name: ETCEngine.VerifyHeaders (parallel)
+        original: { source: purge3, file: "consensus/ethash/consensus.go", func: VerifyHeaders, receiver: Ethash }
+        current:  { file: "consensus/etc/engine.go", func: VerifyHeaders, receiver: ETCEngine }
+        core_geth: { file: "consensus/ethash/consensus.go", func: VerifyHeaders, receiver: Ethash }
+        notes: >-
+          Parallel header verification using GOMAXPROCS workers. Upstream removed
+          parallelism post-merge (PoS verification is trivial). Restored from
+          pre-purge ethash.VerifyHeaders for PoW full sync performance.
+
+      - name: ETCEngine.verifyHeaderWorker
+        original: { source: purge3, file: "consensus/ethash/consensus.go", func: verifyHeaderWorker, receiver: Ethash }
+        current:  { file: "consensus/etc/engine.go", func: verifyHeaderWorker, receiver: ETCEngine }
+        core_geth: { file: "consensus/ethash/consensus.go", func: verifyHeaderWorker, receiver: Ethash }
+        notes: "Adapted: removed unused unixNow and seals parameters."
+
+      - name: verifyseal error vars
+        kind: var
+        original: { source: purge3, file: "consensus/ethash/consensus.go", func: errInvalidDifficulty }
+        current:  { file: "consensus/ethash/verifyseal.go", func: errInvalidDifficulty }
+        core_geth: { file: "consensus/ethash/consensus.go", func: errInvalidDifficulty }
+        notes: "errInvalidDifficulty, errInvalidMixDigest, errInvalidPoW — extracted from consensus.go to verifyseal.go"
+
+      - name: ETCEngine.verifyHeader
+        original: { source: purge3, file: "consensus/ethash/consensus.go", func: verifyHeader, receiver: Ethash }
+        current:  { file: "consensus/etc/engine.go", func: verifyHeader, receiver: ETCEngine }
+        core_geth: { file: "consensus/ethash/consensus.go", func: verifyHeader, receiver: Ethash }
+        notes: >-
+          Internal header validation. Adapted for ETC: BaseFee always nil (no EIP-1559),
+          rejects post-merge fields unconditionally, uses ETC difficulty calculation.
+          Includes future block time check (allowedFutureBlockTimeSeconds=15) and
+          unixNow parameter for consistent batch verification.
+
+      - name: Ethash.VerifySeal
+        current: { file: "consensus/ethash/verifyseal.go", func: VerifySeal, receiver: Ethash }
+        notes: "NEW-ETC: exported seal verification entry point (neither upstream nor core-geth export this — both only have verifySeal)"
+
+      - name: Ethash.verifySeal
+        original: { source: purge3, file: "consensus/ethash/consensus.go", func: verifySeal, receiver: Ethash }
+        current:  { file: "consensus/ethash/verifyseal.go", func: verifySeal, receiver: Ethash }
+        core_geth: { file: "consensus/ethash/consensus.go", func: verifySeal, receiver: Ethash }
+        notes: "Moved from consensus.go to verifyseal.go"
+
+  - name: ETC EVM Adaptations
+    mappings:
+      - name: CheckMaxInitCodeSize (Spiral)
+        original: { source: upstream, file: "core/vm/common.go", func: CheckMaxInitCodeSize }
+        current:  { file: "core/vm/common.go", func: CheckMaxInitCodeSize }
+        notes: "Modified in-place on upstream v1.17.2: added `|| rules.IsSpiral` to init code size check. ETC Spiral activates EIP-3860 (max init code size) without activating full Shanghai. In v1.16.8 this was inline in state_transition.go and validation.go; v1.17.2 refactored it to this function."
+
+  - name: Ethash Configuration
+    mappings:
+      - name: Defaults.Ethash init
+        original: { source: purge3, file: "eth/ethconfig/config.go", func: init }
+        current:  { file: "eth/ethconfig/config_pow.go", func: init }
+        core_geth: { file: "eth/ethconfig/config.go", func: init }
+        notes: >-
+          Restores ethash defaults (CacheDir, CachesInMem, DatasetsOnDisk, etc.)
+          and platform-specific DatasetDir paths removed in purge3.
+          Moved to config_pow.go to keep config.go identical to upstream.
+
+  - name: Ethash CLI
+    mappings:
+      - name: makecache command
+        original: { source: purge3, file: "cmd/geth/misccmd.go", func: makecache }
+        current:  { file: "cmd/geth/misccmd_pow.go", func: makecache }
+        core_geth: { file: "cmd/geth/misccmd.go", func: makecache }
+        notes: >-
+          Generates ethash verification cache to disk for testing.
+          Moved to misccmd_pow.go to keep misccmd.go identical to upstream.
+          Adapted from pre-purge3 with --epoch.length flag from core-geth (ECIP-1099 support).
+
+      - name: makecacheCommand
+        original: { source: purge3, file: "cmd/geth/misccmd.go", kind: var }
+        current:  { file: "cmd/geth/misccmd_pow.go", kind: var }
+        core_geth: { file: "cmd/geth/misccmd.go", kind: var }
+        notes: >-
+          CLI command definition. Adds --epoch.length flag (default 30000) from core-geth
+          to support ECIP-1099 variable epoch lengths.
+
+      - name: makedag command
+        original: { source: purge3, file: "cmd/geth/misccmd.go", func: makedag }
+        current:  { file: "cmd/geth/misccmd_pow.go", func: makedag }
+        core_geth: { file: "cmd/geth/misccmd.go", func: makedag }
+        notes: >-
+          Generates ethash mining DAG to disk for testing.
+          Moved to misccmd_pow.go to keep misccmd.go identical to upstream.
+          Adapted from pre-purge3 with --epoch.length flag from core-geth (ECIP-1099 support).
+
+      - name: makedagCommand
+        original: { source: purge3, file: "cmd/geth/misccmd.go", kind: var }
+        current:  { file: "cmd/geth/misccmd_pow.go", kind: var }
+        core_geth: { file: "cmd/geth/misccmd.go", kind: var }
+        notes: >-
+          CLI command definition. Adds --epoch.length flag (default 30000) from core-geth
+          to support ECIP-1099 variable epoch lengths.
+
+      - name: EthashEpochLengthFlag
+        original: { source: core_geth, file: "cmd/utils/flags.go", kind: var }
+        current:  { file: "cmd/utils/flags_etc.go", kind: var }
+        core_geth: { file: "cmd/utils/flags.go", kind: var }
+        notes: >-
+          --epoch.length flag (default 30000). Not present in pre-purge3 upstream;
+          added by core-geth for ECIP-1099 (60000-block epochs).
+          Shared by both makecache and makedag commands.
+
+  - name: PoW Mining
+    mappings:
+      - name: NewMinedBlockEvent
+        original: { source: purge_events, file: "core/events.go", kind: type }
+        current:  { file: "core/events_pow.go", kind: type }
+        core_geth: { file: "core/events.go", kind: type }
+        notes: >-
+          Event posted when a block is mined. Removed in PR #30601 (simplify chain head events).
+
+      - name: unconfirmedBlocks
+        original: { source: purge_miner, file: "miner/unconfirmed.go" }
+        current:  { file: "miner/unconfirmed_pow.go" }
+        core_geth: { file: "miner/unconfirmed.go" }
+        notes: >-
+          Tracks locally mined blocks for canonical chain inclusion. Logs when blocks
+          become canonical, uncle, or lost. Removed in PR #27218 (miner suspension refactor).
+
+      - name: powWorker
+        original: { source: purge3, file: "miner/worker.go" }
+        current:  { file: "miner/worker_pow.go" }
+        core_geth: { file: "miner/worker.go" }
+        notes: >-
+          PoW mining worker with 4 goroutine loops: newWorkLoop (triggers work on timer/chainHead),
+          mainLoop (processes work requests and tx events), taskLoop (calls engine.Seal),
+          resultLoop (inserts sealed blocks and broadcasts). Reuses existing Miner.prepareWork
+          and Miner.fillTransactions for block building. Uncle tracking deferred to v2.
+
+      - name: NewPoW
+        original: { source: purge3, file: "miner/miner.go", func: New }
+        current:  { file: "miner/miner_pow.go", func: NewPoW }
+        core_geth: { file: "miner/miner.go", func: New }
+        notes: >-
+          PoW miner constructor. Creates powWorker and initializes lifecycle channels.
+          Downloader event coordination (update loop) moved to eth/backend_mining_pow.go
+          to avoid import cycle with eth/downloader.
+
+      - name: Miner lifecycle methods
+        original: { source: purge3, file: "miner/miner.go" }
+        current:  { file: "miner/miner_pow.go" }
+        core_geth: { file: "miner/miner.go" }
+        notes: >-
+          StartMining, StopMining, CloseMining, Mining, Hashrate, SetEtherbase,
+          SetRecommitInterval, SetSyncing. All nil-safe (no-op for PoS miners).
+
+      - name: StartMining
+        original: { source: purge3, file: "eth/backend.go", func: StartMining, receiver: Ethereum }
+        current:  { file: "eth/backend_mining_pow.go", func: StartMining, receiver: Ethereum }
+        core_geth: { file: "eth/backend.go", func: StartMining, receiver: Ethereum }
+        notes: >-
+          Sets ethash threads, resolves etherbase, starts miner. Also includes
+          StopMining, IsMining, Etherbase, SetEtherbase, and minerUpdate
+          (downloader event coordination moved from miner to avoid import cycle).
+
+      - name: minedBroadcastLoop
+        original: { source: purge3, file: "eth/handler.go", func: minedBroadcastLoop, receiver: handler }
+        current:  { file: "eth/handler_mining_pow.go", func: minedBroadcastLoop, receiver: handler }
+        core_geth: { file: "eth/handler.go", func: minedBroadcastLoop, receiver: handler }
+        notes: >-
+          Subscribes to NewMinedBlockEvent via TypeMux, broadcasts mined blocks to peers
+          using BroadcastBlock (propagate + announce).
+
+      - name: MinerAPI PoW methods
+        original: { source: purge_miner_api, file: "eth/api_miner.go" }
+        current:  { file: "eth/api_miner_pow.go" }
+        core_geth: { file: "eth/api_miner.go" }
+        notes: >-
+          RPC methods: miner_start(threads), miner_stop, miner_setEtherbase,
+          miner_setRecommitInterval. Added to existing MinerAPI struct.
+          Source: upstream go-ethereum pre-miner-refactor (d8e0807da~1), not core-geth.
+
+      - name: EthereumAPI PoW methods
+        original: { source: purge_miner_api, file: "eth/api.go" }
+        current:  { file: "eth/api_pow.go" }
+        core_geth: { file: "eth/api.go" }
+        notes: >-
+          RPC methods: eth_mining, eth_hashrate, eth_coinbase, eth_etherbase.
+          Removed in upstream PR #28623 (miner refactor for PoS).
+
+      - name: Engine APIs registration
+        current:  { file: "eth/backend.go", func: APIs, receiver: Ethereum }
+        notes: >-
+          Registers ethash engine APIs (eth_getWork, eth_submitWork, eth_submitHashrate,
+          ethash_getHashrate) via type assertion on consensus.Engine.
+          Upstream removed APIs() from the Engine interface; we restore registration
+          using a local interface assertion.
+
+      - name: Mining CLI flags
+        original: { source: purge3, file: "cmd/utils/flags.go", kind: var }
+        current:  { file: "cmd/utils/flags_etc.go", kind: var }
+        core_geth: { file: "cmd/utils/flags.go", kind: var }
+        notes: >-
+          MinerThreadsFlag, MinerNotifyFlag, MinerNotifyFullFlag, MinerNoVerifyFlag,
+          FakePoWFlag. Plus setMinerETC() to apply flags to miner config.
+
+  - name: Ethash Stress Test
+    mappings:
+      - name: miner/stress/ethash
+        original: { source: purge3, file: "miner/stress/ethash/main.go" }
+        current:  { file: "miner/stress/ethash/main.go" }
+        core_geth: { file: "miner/stress/ethash/main.go" }
+        notes: >-
+          Standalone stress test: spins up 4 PoW nodes with ModeFake, interconnects them,
+          starts mining, and bombards with transactions. Adapted from pre-purge3 with
+          updated log API, TxPool.Add, legacypool.DefaultConfig, and minimal PoW genesis.
+
+  - name: Protocol Tests (ethtest)
+    mappings:
+      - name: ethtest conn.go
+        original: { source: purge1, file: "cmd/devp2p/internal/ethtest/conn.go" }
+        current:  { file: "cmd/devp2p/internal/ethtest/conn.go" }
+        core_geth: { file: "cmd/devp2p/internal/ethtest/conn.go" }
+        notes: >-
+          ETH/68 test client: StatusPacket68 with TD+Head fields, version 68 capability.
+          Upstream switched to ETH/69 (StatusPacket69 with LatestBlock/LatestBlockHash).
+
+      - name: ethtest suite.go
+        original: { source: purge1, file: "cmd/devp2p/internal/ethtest/suite.go" }
+        current:  { file: "cmd/devp2p/internal/ethtest/suite.go" }
+        core_geth: { file: "cmd/devp2p/internal/ethtest/suite.go" }
+        notes: >-
+          ReceiptList68 for receipt decoding. Optional engine client (nil for PoW nodes).
+          All tests registered — skipping is done via -skip in CI, not by removing entries.
+
+      - name: ethtest suite_test.go
+        original: { source: purge1, file: "cmd/devp2p/internal/ethtest/suite_test.go" }
+        current:  { file: "cmd/devp2p/internal/ethtest/suite_test.go" }
+        core_geth: { file: "cmd/devp2p/internal/ethtest/suite_test.go" }
+        notes: >-
+          Test node configured as PoW with ethash.ModeFake (cf. core-geth).
+          No catalyst/engine API — PoW chains don't use beacon sync.
+          Pre-purge testdata (PoW chain, ethash, no TTD).
+
+      - name: Chain.TD
+        original: { source: purge4, file: "cmd/devp2p/internal/ethtest/chain.go", func: TD, receiver: Chain }
+        current:  { file: "cmd/devp2p/internal/ethtest/chain.go", func: TD, receiver: Chain }
+        core_geth: { file: "cmd/devp2p/internal/ethtest/chain.go", func: TD, receiver: Chain }
+        notes: >-
+          Upstream zeroed out in TD nuke (39638c81c). Restored to sum block difficulties,
+          matching core-geth and pre-nuke upstream. Required for ETH/68 status validation.
+
+      - name: ethtest testdata
+        original: { source: purge1, file: "cmd/devp2p/internal/ethtest/testdata/genesis.json" }
+        current:  { file: "cmd/devp2p/internal/ethtest/testdata/genesis.json" }
+        core_geth: { file: "cmd/devp2p/internal/ethtest/testdata/genesis.json" }
+        notes: >-
+          Generated with hivechain --lastfork berlin (ethash, no TTD, 500 blocks).
+          Upstream uses --pos --lastfork prague (PoS). Core-geth uses pre-purge testdata.
+          Exercises forks up to Berlin (EIP-2930 access lists).
+          Limitation: does not exercise Mystique/Spiral/London code paths.
+
+skipped_tests:
+  # These patterns match the -skip flag in .github/workflows/ci.yml
+  # Tests remain registered in suite.go and can be run manually.
+
+  - group: "Engine API transaction tests"
+    reason: "Require forkchoiceUpdated to mine blocks (PoS-only engine API)"
+    # TODO: implement PoW mining-based tx tests using ethash miner
+    tests:
+      - TestEthSuite/LargeTxRequest
+      - TestEthSuite/Transaction
+      - TestEthSuite/InvalidTxs
+      - TestEthSuite/NewPooledTxs
+
+  - group: "Blob/Cancun tests"
+    reason: "Require Cancun fork (EIP-4844 blob transactions, not applicable to ETC)"
+    tests:
+      - TestEthSuite/BlobViolations
+      - TestEthSuite/TestBlobTxWithoutSidecar
+      - TestEthSuite/TestBlobTxWithMismatchedSidecar
+
+  - group: "BlockRangeUpdate tests"
+    reason: "ETH/69-only message (BlockRangeUpdateMsg code 0x11, outside ETH/68 range)"
+    tests:
+      - TestEthSuite/BlockRangeUpdateExpired
+      - TestEthSuite/BlockRangeUpdateFuture
+      - TestEthSuite/BlockRangeUpdateInvalid
+

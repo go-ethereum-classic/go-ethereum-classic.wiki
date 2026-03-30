@@ -4,6 +4,7 @@ The full documentation is available at **[GitHub Pages](https://diega.github.io/
 
 ## Available versions
 
+- [v1.17.2](https://diega.github.io/go-ethereum-classic/1.17.2/)
 - [v1.16.8](https://diega.github.io/go-ethereum-classic/1.16.8/)
 
 ## Development
