@@ -1,0 +1,209 @@
+# Fork changelog for go-ethereum-classic
+# Categories of files NOT covered by pow-mapping.yaml
+# Used by generate.go to produce file-level diff pages
+
+base_commit: "v1.17.3"
+
+previous_version:
+  branch: "etc/v1.16.8-full-node"
+  base: "v1.16.8"
+
+file_categories:
+  - name: Chain Configuration
+    files:
+      - path: params/config.go
+        notes: "Add ETC chain config fields (ECIP fork blocks, Spiral)"
+      - path: params/config_etc.go
+        notes: "ETC mainnet and Mordor testnet chain configs"
+      - path: params/bootnodes_etc.go
+        notes: "ETC and Mordor bootstrap node ENRs plus the ETCDNSNetwork helper (chain-ID disambiguation, since ETC shares the genesis hash with ETH mainnet)"
+      - path: params/bootnodes_etc_test.go
+        notes: "Tests for the ETC/Mordor bootnode ENRs and DNS network helper"
+      - path: core/coregeth_migration.go
+        notes: "One-shot on-disk migration of a core-geth datadir. core-geth stores the chain config under go-ethereum's DB key but with its own JSON field names (eip2FBlock…), so getc reads it with HomesteadBlock=nil and CheckCompatible would rewind the chain to Homestead (~1.15M), forcing a near-full resync. On first start, detects this and rewrites the config in getc's canonical format for known ETC genesis hashes (Classic/Mordor). Idempotent; a no-op for empty, non-ETC, or already-migrated datadirs. Invoked once from eth/backend.go; safe to delete once core-geth is deprecated."
+
+  - name: ETC Consensus
+    files:
+      - path: consensus/ethash/consensus.go
+        notes: "Ethash consensus rules with ETC adaptations (PowMode checks, IsEIP1559 rename)"
+      - path: consensus/etc/engine.go
+        notes: "ETC consensus engine wrapping ethash with ECIP-1017 monetary policy"
+      - path: params/protocol_params_etc.go
+        notes: "ECIP-1017 disinflation constants: reward is multiplied by 4/5 (−20%) each era"
+      - path: consensus/etc/rewards_test.go
+        notes: "Tests for era-based reward schedule"
+      - path: consensus/etc/engine_etc_test.go
+        notes: "ETC consensus engine tests (header/uncle verification, ECIP-1017 rewards)"
+      - path: consensus/ethash/algorithm_etc_test.go
+        notes: "Ethash algorithm tests for ETC (ECIP-1099 variable epoch length)"
+      - path: consensus/ethash/consensus_etc_test.go
+        notes: "Ethash consensus-rule tests for ETC (difficulty, EIP gating)"
+      - path: consensus/ethash/ethash_etc_test.go
+        notes: "Ethash engine tests for ETC (modes, caches/datasets)"
+      - path: consensus/ethash/sealer_etc_test.go
+        notes: "Ethash sealer tests for ETC (fake modes, remote sealer)"
+
+  - name: Core and EVM
+    files:
+      - path: core/blockchain.go
+        notes: "Add TD write/delete hooks and PoW fork choice integration"
+      - path: core/chain_makers.go
+        notes: "Rename IsLondon→IsEIP1559 to honour the Mystique/ETC chain config (London without EIP-1559)"
+      - path: core/evm.go
+        notes: "Treat London-without-EIP-1559 (Mystique) as zero base fee in NewEVMBlockContext"
+      - path: core/genesis.go
+        notes: "Rename IsLondon→IsEIP1559 in the BaseFee gate and write the genesis TD to the database"
+      - path: core/headerchain.go
+        notes: "Add TD tracking and PoW total difficulty management"
+      - path: core/rawdb/accessors_chain.go
+        notes: "Append a TD placeholder in WriteAncientBlocks so the ChainFreezerDifficultyTable stays aligned with header/body tables"
+      - path: core/rawdb/ancient_scheme.go
+        notes: "Add total difficulty to ancient freezer columns"
+      - path: core/rawdb/chain_freezer.go
+        notes: "Freeze TD alongside block headers"
+      - path: core/state_transition.go
+        notes: "Honour IsSpiral as an EIP-3860 activator in IntrinsicGas; rename IsLondon→IsEIP1559 in the EIP-1559 path"
+      - path: core/txpool/legacypool/legacypool.go
+        notes: "Rename IsLondon→IsEIP1559 to honour the Mystique/ETC chain config (London without EIP-1559)"
+      - path: core/vm/eips.go
+        notes: "Add ETC-specific EIP activation hooks"
+      - path: core/vm/evm.go
+        notes: "Select the Spiral and Mystique opcode tables and honour the IsEIP160 chain rule"
+      - path: core/vm/jump_table_etc.go
+        notes: "ETC-specific opcode cost table overrides"
+      - path: core/vm/jump_table_export.go
+        notes: "Export instruction set lookup for ETC"
+      - path: consensus/misc/eip1559/eip1559.go
+        notes: "Disable EIP-1559 base fee for ETC"
+      - path: core/txpool/validation.go
+        notes: "Rename IsLondon→IsEIP1559 (reject DynamicFee txs when EIP-1559 is off) and honour IsSpiral as the EIP-3860 init-code-size activator in tx pool validation"
+      - path: core/state/statedb.go
+        notes: "Honour IsSpiral as an EIP-3651 (warm coinbase) activator, since ETC enables it via Spiral without full Shanghai"
+      - path: core/types/transaction_signing.go
+        notes: "Rename IsLondon→IsEIP1559 in signer selection (Mystique is London without EIP-1559)"
+      - path: core/blockchain_etc_test.go
+        notes: "ETC blockchain tests (TD tracking, PoW fork choice)"
+      - path: core/headerchain_etc_test.go
+        notes: "ETC headerchain tests (TD write/read)"
+      - path: core/rawdb/accessors_chain_etc_test.go
+        notes: "ETC rawdb tests for the total-difficulty accessors"
+      - path: core/txpool/validation_etc_test.go
+        notes: "ETC tx pool validation tests (Spiral init-code-size, EIP-1559 gating)"
+      - path: core/vm/jump_table_etc_test.go
+        notes: "ETC opcode jump-table tests (Spiral/Mystique instruction sets)"
+
+  - name: MESS Artificial Finality
+    files:
+      - path: core/blockchain_mess.go
+        notes: "Modified Exponential Subjective Scoring implementation"
+      - path: core/blockchain_mess_test.go
+        notes: "MESS unit tests"
+      - path: eth/sync_mess.go
+        notes: "MESS sync integration (activation/deactivation during sync)"
+
+  - name: Protocol Layer
+    files:
+      - path: eth/protocols/eth/handler.go
+        notes: "Register PoW message handlers via versionHandlers registry"
+      - path: eth/protocols/eth/handshake_pow.go
+        notes: "PoW handshake with TD exchange (Handshake68PoW, readStatus68)"
+      - path: eth/protocols/eth/peer.go
+        notes: "Add PoW extension initialization hook"
+      - path: eth/protocols/eth/protocol_pow.go
+        notes: "ETH68 constant, PoW protocol types (StatusPacket68, NewBlockPacket, NewBlockHashesPacket)"
+      - path: eth/protocols/eth/handshake.go
+        notes: "Upstream handshake: ETH68 intentionally has no case in the version switch — it's handled by Handshake68PoW from the PoW branch, so non-PoW callers never enter a TD-less ETH68 path"
+      - path: eth/peerset.go
+        notes: "Advertise the revived ETH68 via AllProtocolVersions() (alongside ETH69/70) when registering peers"
+      - path: eth/protocols/eth/handshake_etc_test.go
+        notes: "Tests for the ETH68 PoW handshake (TD exchange)"
+      - path: eth/protocols/eth/protocol_etc_test.go
+        notes: "Tests for the ETH68 PoW protocol types"
+      - path: cmd/devp2p/internal/ethtest/protocol.go
+        notes: "ethProtoLen 18→17 (ETH/68 has 17 messages, 0x00–0x10)"
+      - path: cmd/devp2p/internal/ethtest/snap.go
+        notes: "Regenerate expected snap-sync account counts and state roots for the PoW testdata chain"
+
+  - name: Eth Service and Downloader
+    files:
+      - path: eth/backend.go
+        notes: "Wire ethash engine, MESS, and PoW sync into eth.Ethereum"
+      - path: eth/handler.go
+        notes: "Start PoW block fetcher, syncer, and MESS activation"
+      - path: eth/handler_eth.go
+        notes: "Route PoW messages to block fetcher"
+      - path: eth/peer.go
+        notes: "Add PoW peer lifecycle (TD tracking, block broadcast goroutine)"
+      - path: eth/ethconfig/config.go
+        notes: "Add the Ethash config field plus the MESSForceEnable/MESSForceDisable runtime override flags"
+      - path: eth/downloader/downloader.go
+        notes: "Add PoW sync hooks and legacy sync entry point"
+      - path: eth/downloader/downloader_test.go
+        notes: "Adapt downloader tests for PoW compatibility"
+      - path: eth/downloader/fetchers_concurrent.go
+        notes: "Add header fetch type to concurrent fetcher framework"
+      - path: eth/downloader/fetchers.go
+        notes: "Add header fetcher dispatch"
+      - path: eth/downloader/metrics.go
+        notes: "Add header fetch metrics"
+      - path: eth/downloader/peer.go
+        notes: "Add header capacity tracking to peers"
+      - path: eth/downloader/queue.go
+        notes: "Add revokeHook so Revoke also cancels in-flight header requests under lock (PoW header fetcher)"
+      - path: node/config.go
+        notes: "On-disk instance dir stays 'geth' (datadir compatibility with go-ethereum/core-geth) but the node advertises itself as 'getc'"
+
+  - name: ETC Configuration and CLI
+    files:
+      - path: cmd/geth/main.go
+        notes: "Add ETC-specific flags and MESS flag registration"
+      - path: cmd/geth/consolecmd_test.go
+        notes: "Match the rebranded clientIdentifier (getc) in the welcome banner assertion"
+      - path: cmd/utils/flags.go
+        notes: "Register ETC flags and network selection"
+      - path: cmd/utils/flags_etc.go
+        notes: "ETC-specific CLI flags (network, MESS, ethash)"
+      - path: core/genesis_etc.go
+        notes: "ETC mainnet and testnet genesis configurations"
+      - path: cmd/geth/config.go
+        notes: "makeFullNode returns the *eth.Ethereum backend (for PoW mining wiring); cfg.Name uses databaseIdentifier so the datadir stays compatible"
+      - path: cmd/geth/consolecmd.go
+        notes: "Thread the *eth.Ethereum backend through makeFullNode/startNode"
+
+  - name: Misc Plumbing
+    files:
+      - path: eth/gasprice/feehistory.go
+        notes: "Rename IsLondon→IsEIP1559 to honour the Mystique/ETC chain config (London without EIP-1559)"
+      - path: ethstats/ethstats.go
+        notes: "Add GetTd to the backend interface and report total difficulty (with nil-safe fallback)"
+      - path: graphql/graphql.go
+        notes: "Rename IsLondon→IsEIP1559 to honour the Mystique/ETC chain config (London without EIP-1559)"
+      - path: internal/ethapi/simulate.go
+        notes: "Rename IsLondon→IsEIP1559 to honour the Mystique/ETC chain config (London without EIP-1559)"
+      - path: internal/ethapi/transaction_args.go
+        notes: "Rename IsLondon→IsEIP1559 to honour the Mystique/ETC chain config (London without EIP-1559)"
+      - path: miner/worker.go
+        notes: "Rename IsLondon→IsEIP1559 in the worker so block sealing honours Mystique (London without EIP-1559)"
+      - path: miner/miner.go
+        notes: "Add PoW mining config fields (Notify, NotifyFull, Noverify) consumed by the revived worker"
+      - path: internal/ethapi/api.go
+        notes: "rpcMarshalHeader/Block become ctx-taking methods so the block's totalDifficulty can be fetched via the backend"
+      - path: internal/ethapi/backend.go
+        notes: "Add GetTd to the Backend interface so RPC block/header responses can include total difficulty"
+      - path: internal/ethapi/api_test.go
+        notes: "Adapt ethapi tests for the TD-aware block marshaling"
+      - path: internal/ethapi/transaction_args_test.go
+        notes: "Adapt transaction-args tests for the IsLondon→IsEIP1559 rename"
+      - path: miner/miner_pow_etc_test.go
+        notes: "PoW miner lifecycle tests"
+
+  - name: CI-CD and Build
+    files:
+      - path: go.mod
+        notes: "Add github.com/edsrzf/mmap-go (Ethash DAG mmap) and promote gonum.org/v1/gonum to a direct dependency (used by consensus/ethash/sealer.go)"
+      - path: go.sum
+        notes: "Dependency checksums"
+      - path: README.md
+        notes: "ETC-specific readme and documentation"
+      - path: version/version.go
+        notes: "Version bump for ETC release"
