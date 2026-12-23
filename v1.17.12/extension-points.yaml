@@ -1,0 +1,752 @@
+## Repo: go-ethereum-classic/go-ethereum-classic (branch etc/v1.17.12-full-node)
+## `lines:` anchors below are file-offset positions in that branch's tree;
+## re-verify against the tree if the branch has moved forward since.
+##
+## Extension points: modifications to upstream files that wire in ETC/PoW code.
+## Each point is a hook, field, conditional, call, or function added to a file
+## that originally existed in go-ethereum upstream.
+##
+## Optional field "feature" tags points belonging to a cross-cutting feature
+## (e.g. MESS). Tagged points are collected into a dedicated feature page.
+
+categories:
+  - name: Struct Fields
+    points:
+      - file: "params/config.go"
+        name: "ChainConfig ETC fields"
+        kind: field
+        lines: "357-367"
+        description: "ECIP fork blocks (1017/1041/1099/Spiral), era rounds, DieHard bomb pause, MESS (ECBP-1100) activation/deactivation"
+        wires_to: "params/config_etc.go"
+        feature: MESS
+
+      - file: "params/config.go"
+        name: "Rules.IsEIP160"
+        kind: field
+        lines: "1332"
+        description: "EIP-160 activation flag in Rules struct — ETC activates EIP-160 independently of EIP-158"
+
+      - file: "params/config.go"
+        name: "Rules.IsSpiral"
+        kind: field
+        lines: "1340"
+        description: "Spiral hard fork activation flag in Rules struct — ETC equivalent of Shanghai"
+
+      - file: "eth/handler.go"
+        name: "handler.isPow"
+        kind: field
+        lines: "173"
+        description: "Flag for perpetual PoW chains — gates TD-based sync, block fetcher, chain syncer"
+        wires_to: "eth/handler_pow.go"
+
+      - file: "eth/handler.go"
+        name: "handler.forkFilter"
+        kind: field
+        lines: "170"
+        description: "Fork ID filter for ETC chain identity — rejects incompatible peers"
+        wires_to: "core/forkid"
+
+      - file: "eth/handler.go"
+        name: "handler.messForceEnable/Disable"
+        kind: field
+        lines: "175-176"
+        description: "MESS emergency override flags propagated from ethconfig"
+        wires_to: "eth/sync_mess.go"
+        feature: MESS
+
+      - file: "eth/handler.go"
+        name: "handler.blockFetcher"
+        kind: field
+        lines: "189"
+        description: "Block fetcher instance for PoW chains (nil on PoS)"
+        wires_to: "eth/handler_pow.go"
+
+      - file: "eth/handler.go"
+        name: "handler.chainSync"
+        kind: field
+        lines: "192"
+        description: "PoW chain syncer managing TD-based sync loop (nil on PoS)"
+        wires_to: "eth/sync_pow.go"
+
+      - file: "eth/handler.go"
+        name: "handler.minedBlockSub"
+        kind: field
+        lines: "197"
+        description: "PoW mined block subscription — subscribed in Start(), unsubscribed in Stop()"
+        wires_to: "eth/handler_mining_pow.go"
+
+      - file: "eth/peer.go"
+        name: "ethPeerInfo.Difficulty"
+        kind: field
+        lines: "32"
+        description: "Total difficulty field in peer info — exposed in admin_peers for PoW diagnostics"
+
+      - file: "eth/downloader/queue.go"
+        name: "queue.revokeHook"
+        kind: field
+        lines: "213"
+        description: "Callback for header request revocation on peer drop"
+        wires_to: "eth/downloader/queue_pow.go"
+
+      - file: "eth/downloader/downloader.go"
+        name: "Downloader.cancelPeer"
+        kind: field
+        lines: "164"
+        description: "Tracks the master peer for cancellation on stalling — used by concurrent fetchers"
+        wires_to: "eth/downloader/downloader_pow.go"
+
+      - file: "eth/downloader/downloader.go"
+        name: "Downloader.powPivot"
+        kind: field
+        lines: "158"
+        description: "Pivot header as published by the PoW header fetcher (atomic). Stands in for pivotLock, removed upstream by #35749"
+        wires_to: "eth/downloader/downloader_pow.go"
+
+      - file: "core/blockchain.go"
+        name: "BlockChain.forker"
+        kind: field
+        lines: "380"
+        description: "ETC PoW fork choice engine (nil for non-PoW) — replaces upstream hc.td comparison"
+        wires_to: "core/forkchoice_pow.go"
+
+      - file: "core/headerchain.go"
+        name: "HeaderChain.tdCache"
+        kind: field
+        lines: "71"
+        description: "LRU cache for total difficulty values, keyed by block hash"
+        wires_to: "core/headerchain_pow.go"
+
+      - file: "core/headerchain.go"
+        name: "HeaderChain.rand"
+        kind: field
+        lines: "76"
+        description: "Random source for the headers whose seal ValidateHeaderChain checks — restored from the #29569 removal"
+
+      - file: "eth/protocols/eth/peer.go"
+        name: "Peer.powExt"
+        kind: field
+        lines: "91"
+        description: "PoW-specific peer state (TD, head info) — nil for PoS peers"
+        wires_to: "eth/protocols/eth/peer_pow.go"
+
+      - file: "eth/ethconfig/config.go"
+        name: "Config.MESSForceEnable/Disable"
+        kind: field
+        lines: "224-225"
+        description: "Emergency MESS overrides — force enable or force disable regardless of chain config"
+        wires_to: "eth/sync_mess.go"
+        feature: MESS
+
+      - file: "eth/ethconfig/config.go"
+        name: "Config.Ethash"
+        kind: field
+        lines: "228"
+        description: "Ethash configuration for ETC PoW mining"
+        wires_to: "consensus/ethash"
+
+      - file: "ethstats/ethstats.go"
+        name: "nodeStats.Mining/Hashrate"
+        kind: field
+        lines: "818-819"
+        description: "Mining flag and hashrate in the periodic node stats report — restored from the #28623 removal"
+        wires_to: "miner/miner_pow.go"
+
+  - name: Conditional Blocks
+    points:
+      - file: "core/genesis.go"
+        name: "chainConfigOrDefault Classic guard"
+        kind: conditional
+        lines: "461"
+        description: "Prefers a stored Classic/Mordor config over the ETH/ETC shared genesis hash, so a Classic datadir opened without an explicit genesis isn't misresolved to Ethereum mainnet"
+        wires_to: "params/config_etc.go"
+
+      - file: "eth/handler.go"
+        name: "isPow dispatch in runEthPeer"
+        kind: conditional
+        lines: "354-372"
+        description: "Routes to Handshake68PoW (with TD) for PoW peers, standard Handshake for PoS"
+        wires_to: "eth/protocols/eth/handshake_pow.go"
+
+      - file: "eth/handler.go"
+        name: "isPow notify chainSync"
+        kind: conditional
+        lines: "422-424"
+        description: "Notifies PoW chain syncer about new peer for TD-based sync"
+        wires_to: "eth/sync_pow.go"
+
+      - file: "eth/handler.go"
+        name: "isPow in Start (txFetcher guard)"
+        kind: conditional
+        lines: "562-564"
+        description: "Skips txFetcher.Start() for PoW — lifecycle managed by chainSyncer.loop()"
+        wires_to: "eth/sync_pow.go"
+
+      - file: "eth/handler.go"
+        name: "isPow in Start (PoW syncer)"
+        kind: conditional
+        lines: "571-584"
+        description: "Starts chainSyncer, block fetcher, and MESS safety loop for PoW chains"
+        wires_to: "eth/handler_pow.go, eth/sync_pow.go"
+        feature: MESS
+
+      - file: "eth/handler.go"
+        name: "isPow in Stop"
+        kind: conditional
+        lines: "601-607"
+        description: "Skips manual fetcher/downloader stop for PoW — defers handle teardown"
+        wires_to: "eth/sync_pow.go"
+
+      - file: "eth/handler_eth.go"
+        name: "NewBlockHashesPacket PoW dispatch"
+        kind: conditional
+        lines: "65-67"
+        description: "Dispatches NewBlockHashes to block fetcher for PoW announcement-based propagation"
+        wires_to: "eth/handler_pow.go"
+
+      - file: "eth/handler_eth.go"
+        name: "NewBlockPacket PoW dispatch"
+        kind: conditional
+        lines: "69-70"
+        description: "Dispatches NewBlock to block fetcher for PoW block propagation"
+        wires_to: "eth/handler_pow.go"
+
+      - file: "eth/peer.go"
+        name: "PoW block in ethPeer.info()"
+        kind: conditional
+        lines: "54-56"
+        description: "Adds difficulty and head hash to peer info when TD is available"
+
+      - file: "core/evm.go"
+        name: "London-without-EIP1559 baseFee=0"
+        kind: conditional
+        lines: "59-61"
+        description: "Sets baseFee to 0 when London is active but EIP-1559 is not — ETC decouples these"
+
+      - file: "core/vm/evm.go"
+        name: "IsSpiral instruction set"
+        kind: conditional
+        lines: "170-171"
+        description: "Selects Spiral instruction set — ETC equivalent of Shanghai EVM rules"
+
+      - file: "core/vm/evm.go"
+        name: "IsEIP160 activation"
+        kind: conditional
+        lines: "192, 194-195"
+        description: "Deep-copies jump table and enables EIP-160 (increased gas for EXP) independently"
+
+      - file: "consensus/misc/eip1559/eip1559.go"
+        name: "IsEIP1559 guard"
+        kind: conditional
+        lines: "66"
+        description: "Guards EIP-1559 base fee verification — skips when chain has London without 1559"
+
+      - file: "core/blockchain.go"
+        name: "forker in writeKnownBlock"
+        kind: conditional
+        lines: "1809-1817"
+        description: "Uses ForkChoice.ReorgNeeded() to decide reorg for known blocks"
+        wires_to: "core/forkchoice_pow.go"
+
+      - file: "core/blockchain.go"
+        name: "forker in writeBlockAndSetHead"
+        kind: conditional
+        lines: "1967-1975"
+        description: "Uses ForkChoice.ReorgNeeded() to decide reorg for new blocks"
+        wires_to: "core/forkchoice_pow.go"
+
+      - file: "core/blockchain.go"
+        name: "IsPow in NewBlockChain"
+        kind: conditional
+        lines: "462-463"
+        description: "Initializes ForkChoice with MESS for PoW chains"
+        wires_to: "core/forkchoice_pow.go"
+        feature: MESS
+
+      - file: "eth/downloader/queue.go"
+        name: "revokeHook in Revoke"
+        kind: conditional
+        lines: "795-797"
+        description: "Calls revokeHook callback (if set) to also revoke in-flight header requests"
+        wires_to: "eth/downloader/queue_pow.go"
+
+      - file: "eth/downloader/fetchers_concurrent.go"
+        name: "errNoPeers check"
+        kind: conditional
+        lines: "186"
+        description: "Pre-purge short circuit: a PoW sync that lost all its peers returns errNoPeers (not in beaconMode)"
+        wires_to: "eth/downloader/downloader_pow.go"
+
+      - file: "eth/downloader/fetchers_concurrent.go"
+        name: "master peer cancel"
+        kind: conditional
+        lines: "232-240"
+        description: "Cancels the sync when the peer dropped for stalling past the grace period is the master. Pre-purge lines, moved from the timeout branch upstream removed in #35680"
+        wires_to: "eth/downloader/downloader_pow.go"
+
+      - file: "eth/downloader/fetchers_concurrent.go"
+        name: "errPeersUnavailable check"
+        kind: conditional
+        lines: "310-314"
+        description: "Pre-purge abort when every peer was tried and none could take a task. beaconMode, a parameter upstream removed, is derived from cancelPeer, which only a PoW cycle sets"
+        wires_to: "eth/downloader/downloader_pow.go"
+
+      - file: "eth/downloader/downloader.go"
+        name: "movePivotIfStale PoW hook"
+        kind: conditional
+        lines: "1115-1119"
+        description: "Adopts powPivot as pivotHeader and skips the skeleton-based mover"
+        wires_to: "eth/downloader/downloader_pow.go"
+
+      - file: "eth/downloader/downloader.go"
+        name: "processSnapSyncContent → movePivotPoW"
+        kind: call
+        lines: "1070"
+        description: "Moves the pivot of a PoW snap sync once the downloaded blocks went two sets past it, past the header fetcher's skeleton phase"
+        wires_to: "eth/downloader/downloader_pow.go"
+
+      - file: "core/blockchain.go"
+        name: "WriteTd in writeLive"
+        kind: conditional
+        lines: "1715-1721"
+        description: "Writes each live block's TD, carrying it across the batch since the parent TD of all but the first block is still unwritten"
+
+      - file: "core/blockchain.go"
+        name: "InsertReceiptChain updateHead on PoW"
+        kind: conditional
+        lines: "1570-1578"
+        description: "Moves only the head snap block, and only up to the head header: snap sync inserts headers ahead of the receipts, and a rollback must not be undone"
+
+      - file: "core/blockchain.go"
+        name: "HasHeader check in writeAncient"
+        kind: conditional
+        lines: "1617-1619"
+        description: "Rejects PoW blocks whose header is unknown, so receipts still in flight cannot rewrite headers a rollback removed"
+
+      - file: "core/blockchain.go"
+        name: "ReadAllHashesInRange in writeAncient"
+        kind: conditional
+        lines: "1664-1687"
+        description: "Deletes the blocks just written to the ancient store, and the side chain headers at their heights, from the key-value store"
+        wires_to: "core/rawdb/accessors_chain_pow.go"
+
+      - file: "core/blockchain.go"
+        name: "HasHeader check in writeLive"
+        kind: conditional
+        lines: "1707-1709"
+        description: "Same check as in writeAncient, for each block written to the key-value store"
+
+      - file: "cmd/utils/cmd.go"
+        name: "ImportHistory header insertion on PoW"
+        kind: conditional
+        lines: "394-400"
+        description: "Inserts each header before its body, as InsertReceiptChain requires on PoW chains"
+
+      - file: "eth/backend.go"
+        name: "Conditional NewPoW miner creation"
+        kind: conditional
+        lines: "387-393"
+        description: "Creates miner with PoW support (miner.NewPoW) for IsPow chains, standard miner.New for PoS"
+        wires_to: "miner/miner_pow.go"
+
+      - file: "internal/traceapi/api.go"
+        name: "blockTraces ECIP-1017 rewards"
+        kind: conditional
+        lines: "758-760"
+        description: "Block reward traces follow the ECIP-1017 eras when the config has them"
+        wires_to: "internal/traceapi/api_etc.go"
+
+  - name: Function Calls
+    points:
+      - file: "core/headerchain.go"
+        name: "ValidateHeaderChain → hc.verifyHeaders"
+        kind: call
+        lines: "353"
+        description: "Starts header verification with the selected seals; engines implementing VerifyHeadersWithSeals (ETCEngine) skip the unselected ones"
+        wires_to: "core/headerchain_pow.go"
+
+      - file: "core/blockchain.go"
+        name: "InsertReceiptChain → ValidateHeaderChain(headers, 0)"
+        kind: call
+        lines: "1553"
+        description: "Validates receipt-chain headers without their seals: snap sync checked them sparsely when inserting the headers"
+
+      - file: "params/config.go"
+        name: "checkCompatible → checkCompatibleETC"
+        kind: call
+        lines: "1058"
+        description: "Guards the ETC fork blocks (ECIP-1017/1041/1099, Spiral) against incompatible changes; upstream's enumerated checkCompatible omits them although they enter the fork ID"
+        wires_to: "params/config_etc.go"
+
+      - file: "params/config.go"
+        name: "CheckConfigForkOrder → checkConfigForkOrderETC"
+        kind: call
+        lines: "833"
+        description: "Validates ETC fork ordering (Gotham/DieHard/Etchash/Spiral interleaved with the shared forks)"
+        wires_to: "params/config_etc.go"
+
+      - file: "core/rawdb/accessors_chain.go"
+        name: "DeleteTd in DeleteBlock"
+        kind: call
+        lines: "834"
+        description: "Deletes TD when deleting a block (PoS doesn't have TD)"
+        wires_to: "core/rawdb/accessors_chain_pow.go"
+
+      - file: "core/rawdb/accessors_chain.go"
+        name: "DeleteTd in DeleteBlockWithoutNumber"
+        kind: call
+        lines: "844"
+        description: "Deletes TD in the variant without number lookup"
+        wires_to: "core/rawdb/accessors_chain_pow.go"
+
+      - file: "core/blockchain.go"
+        name: "WriteTd in SetHead reset"
+        kind: call
+        lines: "1322"
+        description: "Writes genesis TD during chain head reset"
+        wires_to: "core/rawdb/accessors_chain_pow.go"
+
+      - file: "core/blockchain.go"
+        name: "WriteTd for sidechain block"
+        kind: call
+        lines: "1745-1748"
+        description: "Calculates and writes TD for sidechain (non-canonical) blocks"
+        wires_to: "core/rawdb/accessors_chain_pow.go"
+
+      - file: "core/blockchain.go"
+        name: "WriteTd for canonical block"
+        kind: call
+        lines: "1796-1799"
+        description: "Calculates and writes TD for blocks inserted into the canonical chain"
+        wires_to: "core/rawdb/accessors_chain_pow.go"
+
+      - file: "core/headerchain.go"
+        name: "TD write in WriteHeaders"
+        kind: call
+        lines: "239-253"
+        description: "Accumulates TD for every header and writes rawdb.WriteTd/cache for newly inserted headers during header-chain insertion"
+        wires_to: "core/rawdb/accessors_pow.go"
+
+      - file: "core/rawdb/chain_freezer.go"
+        name: "AppendRaw TD in freezeRange"
+        kind: call
+        lines: "358-365"
+        description: "Appends TD to ancient freezer store during block freezing"
+        wires_to: "core/rawdb/ancient_scheme.go"
+
+      - file: "core/genesis.go"
+        name: "WriteTd in Commit"
+        kind: call
+        lines: "601"
+        description: "Writes genesis block total difficulty during chain database commit"
+        wires_to: "core/rawdb/accessors_chain_pow.go"
+
+      - file: "ethstats/ethstats.go"
+        name: "GetTd in assembleBlockStats"
+        kind: call
+        lines: "701, 712"
+        description: "Fetches total difficulty for block stats reporting to ethstats server"
+        wires_to: "eth/api_backend_pow.go"
+
+      - file: "ethstats/ethstats.go"
+        name: "Miner Mining/Hashrate in reportStats"
+        kind: call
+        lines: "837-839"
+        description: "Queries the PoW miner for mining state and hashrate when the backend satisfies miningNodeBackend — verbatim restore of the pre-#28623 hunks"
+        wires_to: "eth/api_backend_pow.go"
+
+      - file: "internal/ethapi/api.go"
+        name: "rpcMarshalHeader in GetHeaderByNumber"
+        kind: call
+        lines: "511"
+        description: "Calls rpcMarshalHeader to inject totalDifficulty in header response"
+        wires_to: "internal/ethapi/api_pow.go"
+
+      - file: "internal/ethapi/api.go"
+        name: "rpcMarshalHeader in GetHeaderByHash"
+        kind: call
+        lines: "518"
+        description: "Calls rpcMarshalHeader to inject totalDifficulty in header response"
+        wires_to: "internal/ethapi/api_pow.go"
+
+      - file: "internal/ethapi/api.go"
+        name: "rpcMarshalBlock in GetBlockByNumber"
+        kind: call
+        lines: "533"
+        description: "Calls rpcMarshalBlock to inject totalDifficulty in block response"
+        wires_to: "internal/ethapi/api_pow.go"
+
+      - file: "internal/ethapi/api.go"
+        name: "rpcMarshalBlock in GetBlockByHash"
+        kind: call
+        lines: "553"
+        description: "Calls rpcMarshalBlock to inject totalDifficulty in block response"
+        wires_to: "internal/ethapi/api_pow.go"
+
+      - file: "internal/ethapi/api.go"
+        name: "rpcMarshalBlock in GetUncleByBlockNumberAndIndex"
+        kind: call
+        lines: "568"
+        description: "Calls rpcMarshalBlock to inject totalDifficulty in uncle response"
+        wires_to: "internal/ethapi/api_pow.go"
+
+      - file: "internal/ethapi/api.go"
+        name: "rpcMarshalBlock in GetUncleByBlockHashAndIndex"
+        kind: call
+        lines: "583"
+        description: "Calls rpcMarshalBlock to inject totalDifficulty in uncle response"
+        wires_to: "internal/ethapi/api_pow.go"
+
+      - file: "eth/backend.go"
+        name: "ResolvePath for ethash CacheDir"
+        kind: call
+        lines: "202"
+        description: "Resolves ethash cache directory relative to datadir — pre-purge3 did this in CreateConsensusEngine, we do it before CreateConsensusEngineWithConfig. Without this, CacheDir 'etchash' is created relative to CWD (e.g. / under systemd), causing permission errors and OOM from in-memory cache regeneration."
+
+      - file: "eth/backend.go"
+        name: "minerUpdate goroutine"
+        kind: call
+        lines: "390"
+        description: "Launches minerUpdate goroutine for PoW chains — coordinates mining pause/resume with downloader sync events"
+        wires_to: "eth/backend_mining_pow.go"
+
+      - file: "eth/backend.go"
+        name: "CloseMining in Stop"
+        kind: call
+        lines: "646"
+        description: "Closes PoW mining goroutines before stopping other subsystems"
+        wires_to: "miner/miner_pow.go"
+
+  - name: EIP-1559 Decoupling
+    points:
+      - file: "core/chain_makers.go"
+        name: "IsEIP1559 in GenerateChain header"
+        kind: conditional
+        lines: "244, 246"
+        description: "Uses IsEIP1559 instead of IsLondon for base fee initialization in test chain generation"
+
+      - file: "core/chain_makers.go"
+        name: "IsEIP1559 in makeHeader"
+        kind: conditional
+        lines: "505, 507"
+        description: "Uses IsEIP1559 instead of IsLondon for base fee calculation in test header construction"
+
+      - file: "core/state_transition.go"
+        name: "IsEIP1559 in gas price"
+        kind: conditional
+        lines: "610"
+        description: "Uses IsEIP1559 instead of IsLondon to determine effective gas price calculation"
+
+      - file: "core/txpool/legacypool/legacypool.go"
+        name: "IsEIP1559 in pool reset"
+        kind: conditional
+        lines: "1234"
+        description: "Uses IsEIP1559 instead of IsLondon for base fee tracking in transaction pool"
+
+      - file: "eth/gasprice/feehistory.go"
+        name: "IsEIP1559 in fee history"
+        kind: conditional
+        lines: "92"
+        description: "Uses IsEIP1559 instead of IsLondon for fee history base fee resolution"
+
+      - file: "graphql/graphql.go"
+        name: "IsEIP1559 in GraphQL baseFee"
+        kind: conditional
+        lines: "785"
+        description: "Uses IsEIP1559 instead of IsLondon for GraphQL base fee next-block estimation"
+
+      - file: "internal/ethapi/simulate.go"
+        name: "IsEIP1559 in simulation"
+        kind: conditional
+        lines: "353"
+        description: "Uses IsEIP1559 instead of IsLondon for base fee in block simulation"
+
+      - file: "internal/ethapi/transaction_args.go"
+        name: "IsEIP1559 in tx args"
+        kind: conditional
+        lines: "229"
+        description: "Uses IsEIP1559 instead of IsLondon for gas tip cap defaults in transaction arguments"
+
+      - file: "miner/worker.go"
+        name: "IsEIP1559 in miner"
+        kind: conditional
+        lines: "282, 284"
+        description: "Uses IsEIP1559 instead of IsLondon for base fee initialization in block preparation"
+
+  - name: Constants & Variables
+    points:
+      - file: "core/rawdb/ancient_scheme.go"
+        name: "ChainFreezerDifficultyTable"
+        kind: const
+        lines: "43-44"
+        description: "Declares 'diffs' freezer table for storing total difficulty in ancient store"
+
+      - file: "core/rawdb/ancient_scheme.go"
+        name: "Difficulty table in freezer schema"
+        kind: field
+        lines: "71"
+        description: "Registers the diffs (total-difficulty) table in chainFreezerTableConfigs — uncompressed (noSnappy: true, same as core-geth), non-prunable"
+
+      - file: "core/headerchain.go"
+        name: "tdCacheLimit"
+        kind: const
+        lines: "42"
+        description: "LRU cache size constant (1024) for TD values"
+
+      - file: "params/bootnodes_etc.go"
+        name: "ClassicBootnodes, MordorBootnodes"
+        kind: field
+        lines: "19-34"
+        description: "Bootstrap node lists for ETC mainnet and Mordor testnet"
+
+      - file: "params/bootnodes_etc.go"
+        name: "etcDNSPrefix + DNS discovery"
+        kind: field
+        lines: "37, 45-46, 47-48"
+        description: "DNS discovery prefix and tree URLs for ETC mainnet and Mordor"
+
+  - name: Added Functions
+    points:
+      - file: "eth/ethconfig/config.go"
+        name: "CreateConsensusEngineWithConfig"
+        kind: function
+        lines: "244-266"
+        description: "Consensus engine routing by config shape — any perpetual PoW config (IsPow) gets the ETCEngine, merge-track configs get the beacon wrapper"
+        wires_to: "consensus/etc"
+
+      - file: "eth/peer.go"
+        name: "KnownBlock, AsyncSendNewBlock, AsyncSendNewBlockHash"
+        kind: function
+        lines: "72-73, 78-79, 84-85"
+        description: "PoW block propagation helpers — track known blocks and async broadcast to peers"
+        wires_to: "eth/handler_pow.go"
+
+      - file: "core/vm/eips.go"
+        name: "enable160"
+        kind: function
+        lines: "172-176"
+        description: "Enables EIP-160 (EXP gas increase) independently — ETC activates separately from EIP-158"
+
+  - name: Interface Additions
+    points:
+      - file: "eth/downloader/downloader.go"
+        name: "BlockChain.InsertHeaderChain checkFreq"
+        kind: function
+        lines: "234-237"
+        description: "InsertHeaderChain takes the seal check frequency again, as before dde2da0ef — sparse seal checks during PoW snap sync"
+        wires_to: "eth/downloader/downloader_pow.go"
+
+      - file: "eth/downloader/downloader.go"
+        name: "BlockChain.GetTd"
+        kind: function
+        lines: "199-200"
+        description: "GetTd method added to BlockChain interface — required for TD-based PoW sync"
+        wires_to: "core/blockchain_pow.go"
+
+      - file: "eth/downloader/peer.go"
+        name: "Peer.Head()"
+        kind: function
+        lines: "68"
+        description: "Head() method in Peer interface — returns head hash and TD for PoW peer selection"
+        wires_to: "eth/protocols/eth/peer_pow.go"
+
+      - file: "ethstats/ethstats.go"
+        name: "backend.GetTd"
+        kind: function
+        lines: "70"
+        description: "GetTd method added to ethstats backend interface — used for block stats reporting"
+        wires_to: "eth/api_backend_pow.go"
+
+      - file: "ethstats/ethstats.go"
+        name: "miningNodeBackend"
+        kind: function
+        lines: "86-89"
+        description: "Mining-node backend interface (fullNodeBackend + Miner) — restored from the #28623 removal, satisfied by EthAPIBackend via the revived Miner accessor"
+        wires_to: "eth/api_backend_pow.go"
+
+      - file: "internal/ethapi/backend.go"
+        name: "GetTd in Backend interface"
+        kind: function
+        lines: "87"
+        description: "Interface method for fetching total difficulty by block hash — removed in PR #30386, restored for ETC"
+        wires_to: "eth/api_backend_pow.go"
+
+  - name: Import Additions
+    points:
+      - file: "eth/ethconfig/config.go"
+        name: "consensus/etc and consensus/ethash imports"
+        kind: import
+        lines: "28-29"
+        description: "Adds imports for ETC consensus engine and Ethash configuration"
+        wires_to: "consensus/etc, consensus/ethash"
+
+      - file: "ethstats/ethstats.go"
+        name: "miner import"
+        kind: import
+        lines: "42"
+        description: "Adds the miner package import for the restored miningNodeBackend interface"
+        wires_to: "miner/miner_pow.go"
+
+  - name: Config Plumbing
+    points:
+      - file: "eth/handler.go"
+        name: "handlerConfig.IsPow"
+        kind: field
+        lines: "132"
+        description: "Config field that propagates IsPow flag from ethconfig to handler"
+        wires_to: "eth/backend.go"
+
+      - file: "eth/handler.go"
+        name: "isPow initialization"
+        kind: field
+        lines: "227-229"
+        description: "Copies config.IsPow into handler struct during construction"
+
+      - file: "eth/backend.go"
+        name: "IsPow passthrough"
+        kind: field
+        lines: "378"
+        description: "Passes IsPow from blockchain config to handler config"
+        wires_to: "eth/handler.go"
+
+      - file: "eth/backend.go"
+        name: "MESS flags passthrough"
+        kind: field
+        lines: "379-380"
+        description: "Passes MESSForceEnable/Disable from ethconfig to handler config"
+        wires_to: "eth/handler.go"
+        feature: MESS
+
+      - file: "eth/backend.go"
+        name: "etherbase seed in New"
+        kind: field
+        lines: "388"
+        description: "Seeds the mining etherbase from Miner.PendingFeeRecipient at backend construction — restored from the #28623 removal (etherbase: config.Miner.Etherbase); without it --mine dies at startup with 'etherbase missing'"
+        wires_to: "eth/backend_mining_pow.go"
+
+      - file: "eth/backend.go"
+        name: "isPow to MakeProtocols"
+        kind: field
+        lines: "495"
+        description: "Passes isPow flag to eth.MakeProtocols for protocol version selection"
+        wires_to: "eth/protocols/eth/handler.go"
+
+      - file: "eth/protocols/eth/handler.go"
+        name: "MakeProtocols versions param"
+        kind: function
+        lines: "140"
+        description: "MakeProtocols accepts versions []uint param to select protocol versions for PoW"
+        wires_to: "eth/protocols/eth/protocol_pow.go"
+
+      - file: "eth/protocols/eth/handler.go"
+        name: "versionHandlers registry"
+        kind: field
+        lines: "207-209"
+        description: "Map[uint]map[uint64]msgHandler{} — runtime registry for version-specific message handlers (ETH68 PoW handlers registered via init())"
+        wires_to: "eth/protocols/eth/handlers_pow.go"
+
+      - file: "eth/protocols/eth/handler.go"
+        name: "versionHandlers dispatch"
+        kind: conditional
+        lines: "297-298"
+        description: "Fallback dispatch in handleMessage — checks versionHandlers map for version-specific handlers (ETH68 PoW messages)"
+        wires_to: "eth/protocols/eth/handlers_pow.go"
